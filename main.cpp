@@ -205,15 +205,30 @@ int main() {
     std::vector<Move> moves;
     uint64_t knights = b.white_knights;
     while (knights != 0) {
-        int from = std::countr_zero(knights);
+        const int from = std::countr_zero(knights);
         uint64_t squares = knight_moves(set_bit(0, from)) & ~white_pieces;
         while (squares != 0) {
-            int to = std::countr_zero(squares);
-            moves.push_back({from, to});
+            const int to = std::countr_zero(squares);
+            moves.push_back({.from = from, .to = to});
             squares = clear_bit(squares, to);
         }
         knights = clear_bit(knights, from);
     }
+
+    uint64_t steps = white_pawn_step(b.white_pawns, ~all_pieces);
+    while (steps != 0) {
+        const int to = std::countr_zero(steps);
+        moves.push_back({.from = to - 8, .to = to});
+        steps = clear_bit(steps, to);
+    }
+
+    uint64_t doubles = white_pawn_double(b.white_pawns, ~all_pieces);
+    while (doubles != 0) {
+        const int to = std::countr_zero(doubles);
+        moves.push_back({.from = to - 16, .to = to});
+        doubles = clear_bit(doubles, to);
+    }
     std::cout << moves.size() << '\n';
+
     return 0;
 }
