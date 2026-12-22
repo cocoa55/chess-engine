@@ -1,6 +1,6 @@
+#include <bit>
 #include <cstdint>
 #include <iostream>
-#include <bit>
 #include <vector>
 
 namespace {
@@ -39,6 +39,8 @@ struct Board {
     uint64_t black_bishops = 0;
     uint64_t black_queen = 0;
     uint64_t black_king = 0;
+
+    bool white_to_move = true;
 };
 
 Board starting_board() {
@@ -123,16 +125,14 @@ uint64_t white_pawn_captures(const uint64_t pawns, const uint64_t black_pieces) 
     const uint64_t h = file_mask(7);
 
     const uint64_t right = (pawns & ~h) << 9;
-    const uint64_t left  = (pawns & ~a) << 7;
+    const uint64_t left = (pawns & ~a) << 7;
     return (left | right) & black_pieces;
 }
 
-uint64_t black_pawn_step(const uint64_t pawns, const uint64_t empty) {
-    return (pawns >> 8) & empty;
-}
+uint64_t black_pawn_step(const uint64_t pawns, const uint64_t empty) { return (pawns >> 8) & empty; }
 
 uint64_t black_pawn_double(const uint64_t pawns, const uint64_t empty) {
-    const uint64_t at_start = pawns & (uint64_t{0xFF00} << 40);   // rank 7
+    const uint64_t at_start = pawns & (uint64_t{0xFF00} << 40); // rank 7
     const uint64_t first = black_pawn_step(at_start, empty);
     return black_pawn_step(first, empty);
 }
@@ -142,7 +142,7 @@ uint64_t black_pawn_captures(const uint64_t pawns, const uint64_t white_pieces) 
     const uint64_t h = file_mask(7);
 
     const uint64_t right = (pawns & ~h) >> 7;
-    const uint64_t left  = (pawns & ~a) >> 9;
+    const uint64_t left = (pawns & ~a) >> 9;
     return (left | right) & white_pieces;
 }
 
@@ -155,7 +155,8 @@ uint64_t slide(const int square, const int row_step, const int column_step, cons
     while (row >= 0 && row < 8 && column >= 0 && column < 8) {
         const int target = row * 8 + column;
         moves = set_bit(moves, target);
-        if (is_set(all_pieces, target)) break;   // hit something, stop here
+        if (is_set(all_pieces, target))
+            break; // hit something, stop here
         row += row_step;
         column += column_step;
     }
@@ -163,17 +164,17 @@ uint64_t slide(const int square, const int row_step, const int column_step, cons
 }
 
 uint64_t rook_moves(const int square, const uint64_t all_pieces) {
-    return slide(square,  1,  0, all_pieces)    // up
-         | slide(square, -1,  0, all_pieces)    // down
-         | slide(square,  0,  1, all_pieces)    // right
-         | slide(square,  0, -1, all_pieces);   // left
+    return slide(square, 1, 0, all_pieces)     // up
+           | slide(square, -1, 0, all_pieces)  // down
+           | slide(square, 0, 1, all_pieces)   // right
+           | slide(square, 0, -1, all_pieces); // left
 }
 
 uint64_t bishop_moves(const int square, const uint64_t all_pieces) {
-    return slide(square,  1,  1, all_pieces)    // up right
-         | slide(square,  1, -1, all_pieces)    // up left
-         | slide(square, -1,  1, all_pieces)    // down right
-         | slide(square, -1, -1, all_pieces);   // down left
+    return slide(square, 1, 1, all_pieces)      // up right
+           | slide(square, 1, -1, all_pieces)   // up left
+           | slide(square, -1, 1, all_pieces)   // down right
+           | slide(square, -1, -1, all_pieces); // down left
 }
 
 uint64_t queen_moves(const int square, const uint64_t all_pieces) {
@@ -184,6 +185,18 @@ struct Move {
     int from;
     int to;
 };
+
+void make_move(Board &b, const Move m) {
+    for (uint64_t *pieces :
+         {&b.white_pawns, &b.white_rooks, &b.white_knights, &b.white_bishops, &b.white_queen, &b.white_king,
+          &b.black_pawns, &b.black_rooks, &b.black_knights, &b.black_bishops, &b.black_queen, &b.black_king}) {
+        *pieces = clear_bit(*pieces, m.to); // captured
+        if (is_set(*pieces, m.from)) {
+            *pieces = move_piece(*pieces, m.from, m.to); // moved
+        }
+    }
+    b.white_to_move = !b.white_to_move;
+}
 
 } // namespace
 int main() {
@@ -230,5 +243,12 @@ int main() {
     }
     std::cout << moves.size() << '\n';
 
+    make_move(b, {.from = 12, .to = 28}); // 1: e2 to e4
+    make_move(b, {.from = 51, .to = 35}); // 2: d7 to d5
+    make_move(b, {.from = 28, .to = 35}); // 3: e4 takes d5
+
+    print_board(b.white_pawns);
+    std::cout << '\n';
+    print_board(b.black_pawns);
     return 0;
 }
