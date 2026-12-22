@@ -1,17 +1,12 @@
 #include <cstdint>
 #include <iostream>
 
-bool is_set(uint64_t board, int square) {
-    return board & (uint64_t{1} << square);
-}
+namespace {
+bool is_set(uint64_t board, int square) { return board & (uint64_t{1} << square); }
 
-uint64_t set_bit(uint64_t board, int square) {
-    return board | (uint64_t{1} << square);
-}
+uint64_t set_bit(uint64_t board, int square) { return board | (uint64_t{1} << square); }
 
-uint64_t clear_bit(uint64_t board, int square) {
-    return board & ~(uint64_t{1} << square);
-}
+uint64_t clear_bit(uint64_t board, int square) { return board & ~(uint64_t{1} << square); }
 
 uint64_t move_piece(uint64_t board, int from, int to) {
     board = clear_bit(board, from);
@@ -19,7 +14,7 @@ uint64_t move_piece(uint64_t board, int from, int to) {
 }
 
 void print_board(uint64_t board) {
-    for (int row {7}; row >= 0; row--) {
+    for (int row{7}; row >= 0; row--) {
         for (int column = 0; column < 8; column++) {
             int square = row * 8 + column;
             std::cout << (is_set(board, square) ? "1 " : ". ");
@@ -73,7 +68,7 @@ Board starting_board() {
 
 uint64_t file_mask(const int column) {
     uint64_t mask = 0;
-    for (int row {}; row < 8; row++) {
+    for (int row{}; row < 8; row++) {
         mask = set_bit(mask, row * 8 + column);
     }
     return mask;
@@ -86,30 +81,82 @@ uint64_t knight_moves(const uint64_t knights) {
     const uint64_t h = file_mask(7);
 
     uint64_t moves = 0;
-    moves |= (knights & ~h) << 17;         // 2 up, 1 right
-    moves |= (knights & ~(g | h)) << 10;   // 1 up, 2 right
-    moves |= (knights & ~a) << 15;         // 2 up, 1 left
-    moves |= (knights & ~(a | b)) << 6;    // 1 up, 2 left
-    moves |= (knights & ~h) >> 15;         // 2 down, 1 right
-    moves |= (knights & ~(g | h)) >> 6;    // 1 down, 2 right
-    moves |= (knights & ~a) >> 17;         // 2 down, 1 left
-    moves |= (knights & ~(a | b)) >> 10;   // 1 down, 2 left
+    moves |= (knights & ~h) << 17;       // 2 up, 1 right
+    moves |= (knights & ~(g | h)) << 10; // 1 up, 2 right
+    moves |= (knights & ~a) << 15;       // 2 up, 1 left
+    moves |= (knights & ~(a | b)) << 6;  // 1 up, 2 left
+    moves |= (knights & ~h) >> 15;       // 2 down, 1 right
+    moves |= (knights & ~(g | h)) >> 6;  // 1 down, 2 right
+    moves |= (knights & ~a) >> 17;       // 2 down, 1 left
+    moves |= (knights & ~(a | b)) >> 10; // 1 down, 2 left
     return moves;
 }
 
+uint64_t king_moves(const uint64_t king) {
+    const uint64_t a = file_mask(0);
+    const uint64_t h = file_mask(7);
+
+    uint64_t moves = 0;
+    moves |= king << 8;        // up
+    moves |= king >> 8;        // down
+    moves |= (king & ~h) << 1; // right
+    moves |= (king & ~a) >> 1; // left
+    moves |= (king & ~h) << 9; // up right
+    moves |= (king & ~a) << 7; // up left
+    moves |= (king & ~h) >> 7; // down right
+    moves |= (king & ~a) >> 9; // down left
+    return moves;
+}
+
+uint64_t white_pawn_step(const uint64_t pawns, const uint64_t empty) { return (pawns << 8) & empty; }
+
+uint64_t white_pawn_double(const uint64_t pawns, const uint64_t empty) {
+    const uint64_t at_start = pawns & 0xFF00;
+    const uint64_t first = white_pawn_step(at_start, empty);
+    return white_pawn_step(first, empty);
+}
+
+uint64_t white_pawn_captures(const uint64_t pawns, const uint64_t black_pieces) {
+    const uint64_t a = file_mask(0);
+    const uint64_t h = file_mask(7);
+
+    const uint64_t right = (pawns & ~h) << 9;
+    const uint64_t left  = (pawns & ~a) << 7;
+    return (left | right) & black_pieces;
+}
+
+uint64_t black_pawn_step(const uint64_t pawns, const uint64_t empty) {
+    return (pawns >> 8) & empty;
+}
+
+uint64_t black_pawn_double(const uint64_t pawns, const uint64_t empty) {
+    const uint64_t at_start = pawns & (uint64_t{0xFF00} << 40);   // rank 7
+    const uint64_t first = black_pawn_step(at_start, empty);
+    return black_pawn_step(first, empty);
+}
+
+uint64_t black_pawn_captures(const uint64_t pawns, const uint64_t white_pieces) {
+    const uint64_t a = file_mask(0);
+    const uint64_t h = file_mask(7);
+
+    const uint64_t right = (pawns & ~h) >> 7;
+    const uint64_t left  = (pawns & ~a) >> 9;
+    return (left | right) & white_pieces;
+}
+
+} // namespace
 int main() {
     Board b = starting_board();
 
-    uint64_t white_pieces = b.white_pawns | b.white_rooks | b.white_knights
-    | b.white_bishops | b.white_queen | b.white_king;
+    const uint64_t white_pieces =
+        b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
 
-    uint64_t black_pieces = b.black_pawns | b.black_rooks | b.black_knights
-    | b.black_bishops | b.black_queen | b.black_king;
+    const uint64_t black_pieces =
+        b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops | b.black_queen | b.black_king;
 
-    uint64_t all_pieces = white_pieces | black_pieces;
+    const uint64_t all_pieces = white_pieces | black_pieces;
 
     print_board(all_pieces);
-    print_board(knight_moves(set_bit(0, 27)));   // d4
     std::cout << '\n';
-    print_board(knight_moves(set_bit(0, 31)));   // h4
+    print_board(white_pawn_step(b.white_pawns, ~all_pieces));
 }
