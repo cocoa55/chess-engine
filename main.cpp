@@ -1,11 +1,17 @@
 #include <cstdint>
 #include <iostream>
 
-bool is_set(uint64_t board, int square) { return board & (uint64_t{1} << square); }
+bool is_set(uint64_t board, int square) {
+    return board & (uint64_t{1} << square);
+}
 
-uint64_t set_bit(uint64_t board, int square) { return board | (uint64_t{1} << square); }
+uint64_t set_bit(uint64_t board, int square) {
+    return board | (uint64_t{1} << square);
+}
 
-uint64_t clear_bit(uint64_t board, int square) { return board & ~(uint64_t{1} << square); }
+uint64_t clear_bit(uint64_t board, int square) {
+    return board & ~(uint64_t{1} << square);
+}
 
 uint64_t move_piece(uint64_t board, int from, int to) {
     board = clear_bit(board, from);
@@ -13,8 +19,8 @@ uint64_t move_piece(uint64_t board, int from, int to) {
 }
 
 void print_board(uint64_t board) {
-    for (int row{7}; row >= 0; row--) {
-        for (int column{0}; column < 8; column++) {
+    for (int row {7}; row >= 0; row--) {
+        for (int column = 0; column < 8; column++) {
             int square = row * 8 + column;
             std::cout << (is_set(board, square) ? "1 " : ". ");
         }
@@ -22,41 +28,88 @@ void print_board(uint64_t board) {
     }
 }
 
-int main() {
-    uint64_t white_pawns = 0xFF00;
-
+struct Board {
+    uint64_t white_pawns = 0;
     uint64_t white_rooks = 0;
-    white_rooks = set_bit(white_rooks, 0);
-    white_rooks = set_bit(white_rooks, 7);
-
     uint64_t white_knights = 0;
-    white_knights = set_bit(white_knights, 1);
-    white_knights = set_bit(white_knights, 6);
-
     uint64_t white_bishops = 0;
-    white_bishops = set_bit(white_bishops, 2);
-    white_bishops = set_bit(white_bishops, 5);
-
-    uint64_t white_king = 0;
-    white_king = set_bit(white_king, 4);
-
     uint64_t white_queen = 0;
-    white_queen = set_bit(white_queen, 3);
+    uint64_t white_king = 0;
 
-    uint64_t black_pawns = white_pawns << 40;
-    uint64_t black_rooks = white_rooks << 56;
-    uint64_t black_knights = white_knights << 56;
-    uint64_t black_bishops = white_bishops << 56;
-    uint64_t black_king = white_king << 56;
-    uint64_t black_queen = white_queen << 56;
+    uint64_t black_pawns = 0;
+    uint64_t black_rooks = 0;
+    uint64_t black_knights = 0;
+    uint64_t black_bishops = 0;
+    uint64_t black_queen = 0;
+    uint64_t black_king = 0;
+};
 
-    uint64_t white_pieces = white_pawns | white_rooks | white_knights
-    | white_bishops | white_queen | white_king;
+Board starting_board() {
+    Board b;
 
-    uint64_t black_pieces = black_pawns | black_rooks | black_knights
-    | black_bishops | black_queen | black_king;
+    b.white_pawns = 0xFF00;
+
+    b.white_rooks = set_bit(b.white_rooks, 0);
+    b.white_rooks = set_bit(b.white_rooks, 7);
+
+    b.white_knights = set_bit(b.white_knights, 1);
+    b.white_knights = set_bit(b.white_knights, 6);
+
+    b.white_bishops = set_bit(b.white_bishops, 2);
+    b.white_bishops = set_bit(b.white_bishops, 5);
+
+    b.white_queen = set_bit(b.white_queen, 3);
+    b.white_king = set_bit(b.white_king, 4);
+
+    b.black_pawns = b.white_pawns << 40;
+    b.black_rooks = b.white_rooks << 56;
+    b.black_knights = b.white_knights << 56;
+    b.black_bishops = b.white_bishops << 56;
+    b.black_queen = b.white_queen << 56;
+    b.black_king = b.white_king << 56;
+
+    return b;
+}
+
+uint64_t file_mask(const int column) {
+    uint64_t mask = 0;
+    for (int row {}; row < 8; row++) {
+        mask = set_bit(mask, row * 8 + column);
+    }
+    return mask;
+}
+
+uint64_t knight_moves(const uint64_t knights) {
+    const uint64_t a = file_mask(0);
+    const uint64_t b = file_mask(1);
+    const uint64_t g = file_mask(6);
+    const uint64_t h = file_mask(7);
+
+    uint64_t moves = 0;
+    moves |= (knights & ~h) << 17;         // 2 up, 1 right
+    moves |= (knights & ~(g | h)) << 10;   // 1 up, 2 right
+    moves |= (knights & ~a) << 15;         // 2 up, 1 left
+    moves |= (knights & ~(a | b)) << 6;    // 1 up, 2 left
+    moves |= (knights & ~h) >> 15;         // 2 down, 1 right
+    moves |= (knights & ~(g | h)) >> 6;    // 1 down, 2 right
+    moves |= (knights & ~a) >> 17;         // 2 down, 1 left
+    moves |= (knights & ~(a | b)) >> 10;   // 1 down, 2 left
+    return moves;
+}
+
+int main() {
+    Board b = starting_board();
+
+    uint64_t white_pieces = b.white_pawns | b.white_rooks | b.white_knights
+    | b.white_bishops | b.white_queen | b.white_king;
+
+    uint64_t black_pieces = b.black_pawns | b.black_rooks | b.black_knights
+    | b.black_bishops | b.black_queen | b.black_king;
 
     uint64_t all_pieces = white_pieces | black_pieces;
 
     print_board(all_pieces);
+    print_board(knight_moves(set_bit(0, 27)));   // d4
+    std::cout << '\n';
+    print_board(knight_moves(set_bit(0, 31)));   // h4
 }
