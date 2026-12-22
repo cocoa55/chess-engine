@@ -144,6 +144,40 @@ uint64_t black_pawn_captures(const uint64_t pawns, const uint64_t white_pieces) 
     return (left | right) & white_pieces;
 }
 
+// walk one direction until we leave the board or hit a piece
+uint64_t slide(const int square, const int row_step, const int column_step, const uint64_t all_pieces) {
+    uint64_t moves = 0;
+    int row = square / 8 + row_step;
+    int column = square % 8 + column_step;
+
+    while (row >= 0 && row < 8 && column >= 0 && column < 8) {
+        const int target = row * 8 + column;
+        moves = set_bit(moves, target);
+        if (is_set(all_pieces, target)) break;   // hit something, stop here
+        row += row_step;
+        column += column_step;
+    }
+    return moves;
+}
+
+uint64_t rook_moves(const int square, const uint64_t all_pieces) {
+    return slide(square,  1,  0, all_pieces)    // up
+         | slide(square, -1,  0, all_pieces)    // down
+         | slide(square,  0,  1, all_pieces)    // right
+         | slide(square,  0, -1, all_pieces);   // left
+}
+
+uint64_t bishop_moves(const int square, const uint64_t all_pieces) {
+    return slide(square,  1,  1, all_pieces)    // up right
+         | slide(square,  1, -1, all_pieces)    // up left
+         | slide(square, -1,  1, all_pieces)    // down right
+         | slide(square, -1, -1, all_pieces);   // down left
+}
+
+uint64_t queen_moves(const int square, const uint64_t all_pieces) {
+    return rook_moves(square, all_pieces) | bishop_moves(square, all_pieces);
+}
+
 } // namespace
 int main() {
     Board b = starting_board();
@@ -156,7 +190,7 @@ int main() {
 
     const uint64_t all_pieces = white_pieces | black_pieces;
 
-    print_board(all_pieces);
+    print_board(bishop_moves(27, 0));
     std::cout << '\n';
-    print_board(white_pawn_step(b.white_pawns, ~all_pieces));
+    print_board(queen_moves(27, 0));
 }
