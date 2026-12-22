@@ -1,5 +1,7 @@
 #include <cstdint>
 #include <iostream>
+#include <bit>
+#include <vector>
 
 namespace {
 bool is_set(uint64_t board, int square) { return board & (uint64_t{1} << square); }
@@ -178,6 +180,11 @@ uint64_t queen_moves(const int square, const uint64_t all_pieces) {
     return rook_moves(square, all_pieces) | bishop_moves(square, all_pieces);
 }
 
+struct Move {
+    int from;
+    int to;
+};
+
 } // namespace
 int main() {
     Board b = starting_board();
@@ -193,4 +200,20 @@ int main() {
     print_board(bishop_moves(27, 0));
     std::cout << '\n';
     print_board(queen_moves(27, 0));
+    print_board(knight_moves(b.white_knights) & ~white_pieces);
+
+    std::vector<Move> moves;
+    uint64_t knights = b.white_knights;
+    while (knights != 0) {
+        int from = std::countr_zero(knights);
+        uint64_t squares = knight_moves(set_bit(0, from)) & ~white_pieces;
+        while (squares != 0) {
+            int to = std::countr_zero(squares);
+            moves.push_back({from, to});
+            squares = clear_bit(squares, to);
+        }
+        knights = clear_bit(knights, from);
+    }
+    std::cout << moves.size() << '\n';
+    return 0;
 }
