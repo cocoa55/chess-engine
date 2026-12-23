@@ -4,21 +4,21 @@
 #include <vector>
 
 namespace {
-bool is_set(uint64_t board, int square) { return board & (uint64_t{1} << square); }
+bool is_set(const uint64_t board, int square) { return board & (uint64_t{1} << square); }
 
-uint64_t set_bit(uint64_t board, int square) { return board | (uint64_t{1} << square); }
+uint64_t set_bit(const uint64_t board, const int square) { return board | (uint64_t{1} << square); }
 
-uint64_t clear_bit(uint64_t board, int square) { return board & ~(uint64_t{1} << square); }
+uint64_t clear_bit(const uint64_t board, int square) { return board & ~(uint64_t{1} << square); }
 
 uint64_t move_piece(uint64_t board, int from, int to) {
     board = clear_bit(board, from);
     return set_bit(board, to);
 }
 
-void print_board(uint64_t board) {
+void print_board(const uint64_t board) {
     for (int row{7}; row >= 0; row--) {
         for (int column = 0; column < 8; column++) {
-            int square = row * 8 + column;
+            const int square = row * 8 + column;
             std::cout << (is_set(board, square) ? "1 " : ". ");
         }
         std::cout << '\n';
@@ -291,5 +291,16 @@ int main() {
     print_board(b.white_pawns);
     std::cout << '\n';
     print_board(b.black_pawns);
+
+    Board start = starting_board();
+    size_t total = 0;
+
+    for (const Move m : generate_moves(start)) {
+        Board next = start;
+        make_move(next, m);
+        total += generate_moves(next).size();
+    }
+
+    std::cout << total << '\n';
     return 0;
 }
