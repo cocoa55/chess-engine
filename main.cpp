@@ -1,7 +1,7 @@
 #include "board.hpp"
 #include "evaluate.hpp"
 #include "moves.hpp"
-
+#include "search.hpp"
 #include <iostream>
 
 int main() {
@@ -37,5 +37,8 @@ int main() {
 
     std::cout << total << '\n';
     std::cout << perft(start, 5) << '\n'; // should be 197281
+    std::cout << search(start, 4) << '\n';
+    const Move best = best_move(start, 4);
+    std::cout << best.from << " to " << best.to << '\n';
     return 0;
 }
