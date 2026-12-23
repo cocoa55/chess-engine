@@ -2,9 +2,12 @@
 #include "evaluate.hpp"
 #include "moves.hpp"
 #include "search.hpp"
+#include "uci.hpp"
 #include <iostream>
+#include <string>
 
-int main() {
+// ./chess test runs this
+void run_tests() {
     Board b = starting_board();
 
     const uint64_t white_pieces =
@@ -36,9 +39,17 @@ int main() {
     }
 
     std::cout << total << '\n';
-    std::cout << perft(start, 5) << '\n'; // should be 197281
+    std::cout << perft(start, 5) << '\n';
     std::cout << search(start, 4) << '\n';
     const Move best = best_move(start, 4);
     std::cout << best.from << " to " << best.to << '\n';
+}
+
+int main(const int argc, char **argv) {
+    if (argc > 1 && std::string(argv[1]) == "test") {
+        run_tests();
+    } else {
+        uci_loop(); // chess apps start the engine with no arguments
+    }
     return 0;
 }
