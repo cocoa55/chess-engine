@@ -1,6 +1,8 @@
 #include <bit>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
+#include <numeric>
 #include <vector>
 
 namespace {
@@ -41,6 +43,8 @@ struct Board {
     uint64_t black_king = 0;
 
     bool white_to_move = true;
+    uint64_t en_passant = 0; // the square a pawn just jumped over, 0 if none
+    uint64_t unmoved = 0;    // kings and rooks that haven't moved yet, for castling
 };
 
 Board starting_board() {
@@ -66,6 +70,8 @@ Board starting_board() {
     b.black_bishops = b.white_bishops << 56;
     b.black_queen = b.white_queen << 56;
     b.black_king = b.white_king << 56;
+
+    b.unmoved = b.white_king | b.white_rooks | b.black_king | b.black_rooks;
 
     return b;
 }
@@ -184,9 +190,14 @@ uint64_t queen_moves(const int square, const uint64_t all_pieces) {
 struct Move {
     int from;
     int to;
+    char promotion = 0; // 'q', 'r', 'b' or 'n', 0 if none
 };
 
 void make_move(Board &b, const Move m) {
+    const bool white = b.white_to_move;
+    const bool is_pawn = is_set(b.white_pawns | b.black_pawns, m.from);
+    const bool is_king = is_set(b.white_king | b.black_king, m.from);
+
     for (uint64_t *pieces :
          {&b.white_pawns, &b.white_rooks, &b.white_knights, &b.white_bishops, &b.white_queen, &b.white_king,
           &b.black_pawns, &b.black_rooks, &b.black_knights, &b.black_bishops, &b.black_queen, &b.black_king}) {
@@ -195,7 +206,69 @@ void make_move(Board &b, const Move m) {
             *pieces = move_piece(*pieces, m.from, m.to); // moved
         }
     }
+
+    // en passant: the captured pawn is one row behind the landing square
+    if (is_pawn && is_set(b.en_passant, m.to)) {
+        if (white) {
+            b.black_pawns = clear_bit(b.black_pawns, m.to - 8);
+        } else {
+            b.white_pawns = clear_bit(b.white_pawns, m.to + 8);
+        }
+    }
+    const bool jumped_two = is_pawn && std::abs(m.to - m.from) == 16;
+    b.en_passant = jumped_two ? set_bit(0, std::midpoint(m.from, m.to)) : 0;
+
+    // promotion: swap the pawn for the new piece
+    if (m.promotion != 0) {
+        const uint64_t square = set_bit(0, m.to);
+        (white ? b.white_pawns : b.black_pawns) &= ~square;
+        switch (m.promotion) {
+        case 'q': (white ? b.white_queen : b.black_queen) |= square; break;
+        case 'r': (white ? b.white_rooks : b.black_rooks) |= square; break;
+        case 'b': (white ? b.white_bishops : b.black_bishops) |= square; break;
+        case 'n': (white ? b.white_knights : b.black_knights) |= square; break;
+        }
+    }
+
+    // castling: the king moved two squares, so the rook jumps to his other side
+    if (is_king && std::abs(m.to - m.from) == 2) {
+        uint64_t &rooks = white ? b.white_rooks : b.black_rooks;
+        if (m.to > m.from) {
+            rooks = move_piece(rooks, m.to + 1, m.to - 1); // h to f
+        } else {
+            rooks = move_piece(rooks, m.to - 2, m.to + 1); // a to d
+        }
+    }
+    // a piece that left its square has moved, and a piece that got captured is gone
+    b.unmoved = clear_bit(clear_bit(b.unmoved, m.from), m.to);
+
     b.white_to_move = !b.white_to_move;
+}
+
+// true = check White's king, false = check Black's.
+bool king_attacked(const Board &b, const bool white) {
+    const uint64_t all_pieces = b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen |
+                                b.white_king | b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops |
+                                b.black_queen | b.black_king;
+
+    const uint64_t king = white ? b.white_king : b.black_king;
+    const int king_square = std::countr_zero(king);
+
+    const uint64_t enemy_knights = white ? b.black_knights : b.white_knights;
+    const uint64_t enemy_bishops = white ? b.black_bishops : b.white_bishops;
+    const uint64_t enemy_rooks = white ? b.black_rooks : b.white_rooks;
+    const uint64_t enemy_queen = white ? b.black_queen : b.white_queen;
+    const uint64_t enemy_king = white ? b.black_king : b.white_king;
+
+    // pawns capture in different directions, so each colour has its own function
+    const uint64_t pawn_hits =
+        white ? black_pawn_captures(b.black_pawns, king) : white_pawn_captures(b.white_pawns, king);
+
+    return pawn_hits != 0                                                                   // pawns
+           || (knight_moves(enemy_knights) & king) != 0                                     // knights
+           || (king_moves(enemy_king) & king) != 0                                          // king
+           || (rook_moves(king_square, all_pieces) & (enemy_rooks | enemy_queen)) != 0      // rows and columns
+           || (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0; // diagonals
 }
 
 // One loop per piece type, so it never asks which piece it's holding.
@@ -222,12 +295,22 @@ std::vector<Move> generate_moves(const Board &b) {
     while (pawns != 0) {
         const int from = std::countr_zero(pawns);
         const uint64_t pawn = set_bit(0, from);
-        if (white) {
-            add_moves(from, white_pawn_step(pawn, ~all_pieces) | white_pawn_double(pawn, ~all_pieces) |
-                                white_pawn_captures(pawn, black_pieces));
-        } else {
-            add_moves(from, black_pawn_step(pawn, ~all_pieces) | black_pawn_double(pawn, ~all_pieces) |
-                                black_pawn_captures(pawn, white_pieces));
+        const uint64_t squares =
+            white ? white_pawn_step(pawn, ~all_pieces) | white_pawn_double(pawn, ~all_pieces) |
+                        white_pawn_captures(pawn, black_pieces | b.en_passant)
+                  : black_pawn_step(pawn, ~all_pieces) | black_pawn_double(pawn, ~all_pieces) |
+                        black_pawn_captures(pawn, white_pieces | b.en_passant);
+
+        const uint64_t last_rows = 0xFF000000000000FF;
+        add_moves(from, squares & ~last_rows);
+
+        uint64_t promotions = squares & last_rows;
+        while (promotions != 0) {
+            const int to = std::countr_zero(promotions);
+            for (const char piece : {'q', 'r', 'b', 'n'}) {
+                moves.push_back({.from = from, .to = to, .promotion = piece});
+            }
+            promotions = clear_bit(promotions, to);
         }
         pawns = clear_bit(pawns, from);
     }
@@ -266,33 +349,26 @@ std::vector<Move> generate_moves(const Board &b) {
         add_moves(from, king_moves(set_bit(0, from)));
         kings = clear_bit(kings, from);
     }
+
+    // castling: the king and rook haven't moved, the squares between them are empty,
+    // and the king isn't attacked where he is or on the square he crosses
+    const int home = white ? 4 : 60;
+    const auto safe = [&](const int square) {
+        Board moved = b;
+        (white ? moved.white_king : moved.black_king) = set_bit(0, square);
+        return !king_attacked(moved, white);
+    };
+    if (is_set(b.unmoved, home)) {
+        const uint64_t right = set_bit(0, home + 1) | set_bit(0, home + 2);
+        const uint64_t left = set_bit(0, home - 1) | set_bit(0, home - 2) | set_bit(0, home - 3);
+        if (is_set(b.unmoved, home + 3) && (all_pieces & right) == 0 && safe(home) && safe(home + 1)) {
+            moves.push_back({.from = home, .to = home + 2});
+        }
+        if (is_set(b.unmoved, home - 4) && (all_pieces & left) == 0 && safe(home) && safe(home - 1)) {
+            moves.push_back({.from = home, .to = home - 2});
+        }
+    }
     return moves;
-}
-
-// true = check White's king, false = check Black's.
-bool king_attacked(const Board &b, const bool white) {
-    const uint64_t all_pieces = b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen |
-                                b.white_king | b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops |
-                                b.black_queen | b.black_king;
-
-    const uint64_t king = white ? b.white_king : b.black_king;
-    const int king_square = std::countr_zero(king);
-
-    const uint64_t enemy_knights = white ? b.black_knights : b.white_knights;
-    const uint64_t enemy_bishops = white ? b.black_bishops : b.white_bishops;
-    const uint64_t enemy_rooks = white ? b.black_rooks : b.white_rooks;
-    const uint64_t enemy_queen = white ? b.black_queen : b.white_queen;
-    const uint64_t enemy_king = white ? b.black_king : b.white_king;
-
-    // pawns capture in different directions, so each colour has its own function
-    const uint64_t pawn_hits =
-        white ? black_pawn_captures(b.black_pawns, king) : white_pawn_captures(b.white_pawns, king);
-
-    return pawn_hits != 0                                                                   // pawns
-           || (knight_moves(enemy_knights) & king) != 0                                     // knights
-           || (king_moves(enemy_king) & king) != 0                                          // king
-           || (rook_moves(king_square, all_pieces) & (enemy_rooks | enemy_queen)) != 0      // rows and columns
-           || (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0; // diagonals
 }
 
 uint64_t perft(const Board &b, int depth) {
@@ -342,6 +418,6 @@ int main() {
     }
 
     std::cout << total << '\n';
-    std::cout << perft(start, 4) << '\n'; // should be 197281
+    std::cout << perft(start, 5) << '\n'; // should be 197281
     return 0;
 }
