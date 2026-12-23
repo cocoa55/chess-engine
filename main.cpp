@@ -198,6 +198,77 @@ void make_move(Board &b, const Move m) {
     b.white_to_move = !b.white_to_move;
 }
 
+// One loop per piece type, so it never asks which piece it's holding.
+std::vector<Move> generate_moves(const Board &b) {
+    const uint64_t white_pieces =
+        b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
+    const uint64_t black_pieces =
+        b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops | b.black_queen | b.black_king;
+    const uint64_t all_pieces = white_pieces | black_pieces;
+    const bool white = b.white_to_move;
+    const uint64_t own_pieces = white ? white_pieces : black_pieces;
+
+    std::vector<Move> moves;
+    const auto add_moves = [&](const int from, uint64_t squares) {
+        squares &= ~own_pieces;
+        while (squares != 0) {
+            const int to = std::countr_zero(squares);
+            moves.push_back({.from = from, .to = to});
+            squares = clear_bit(squares, to);
+        }
+    };
+
+    uint64_t pawns = white ? b.white_pawns : b.black_pawns;
+    while (pawns != 0) {
+        const int from = std::countr_zero(pawns);
+        const uint64_t pawn = set_bit(0, from);
+        if (white) {
+            add_moves(from, white_pawn_step(pawn, ~all_pieces) | white_pawn_double(pawn, ~all_pieces) |
+                                white_pawn_captures(pawn, black_pieces));
+        } else {
+            add_moves(from, black_pawn_step(pawn, ~all_pieces) | black_pawn_double(pawn, ~all_pieces) |
+                                black_pawn_captures(pawn, white_pieces));
+        }
+        pawns = clear_bit(pawns, from);
+    }
+
+    uint64_t knights = white ? b.white_knights : b.black_knights;
+    while (knights != 0) {
+        const int from = std::countr_zero(knights);
+        add_moves(from, knight_moves(set_bit(0, from)));
+        knights = clear_bit(knights, from);
+    }
+
+    uint64_t bishops = white ? b.white_bishops : b.black_bishops;
+    while (bishops != 0) {
+        const int from = std::countr_zero(bishops);
+        add_moves(from, bishop_moves(from, all_pieces));
+        bishops = clear_bit(bishops, from);
+    }
+
+    uint64_t rooks = white ? b.white_rooks : b.black_rooks;
+    while (rooks != 0) {
+        const int from = std::countr_zero(rooks);
+        add_moves(from, rook_moves(from, all_pieces));
+        rooks = clear_bit(rooks, from);
+    }
+
+    uint64_t queens = white ? b.white_queen : b.black_queen;
+    while (queens != 0) {
+        const int from = std::countr_zero(queens);
+        add_moves(from, queen_moves(from, all_pieces));
+        queens = clear_bit(queens, from);
+    }
+
+    uint64_t kings = white ? b.white_king : b.black_king;
+    while (kings != 0) {
+        const int from = std::countr_zero(kings);
+        add_moves(from, king_moves(set_bit(0, from)));
+        kings = clear_bit(kings, from);
+    }
+    return moves;
+}
+
 } // namespace
 int main() {
     Board b = starting_board();
@@ -205,45 +276,15 @@ int main() {
     const uint64_t white_pieces =
         b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
 
-    const uint64_t black_pieces =
-        b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops | b.black_queen | b.black_king;
-
-    const uint64_t all_pieces = white_pieces | black_pieces;
-
     print_board(bishop_moves(27, 0));
     std::cout << '\n';
     print_board(queen_moves(27, 0));
     print_board(knight_moves(b.white_knights) & ~white_pieces);
 
-    std::vector<Move> moves;
-    uint64_t knights = b.white_knights;
-    while (knights != 0) {
-        const int from = std::countr_zero(knights);
-        uint64_t squares = knight_moves(set_bit(0, from)) & ~white_pieces;
-        while (squares != 0) {
-            const int to = std::countr_zero(squares);
-            moves.push_back({.from = from, .to = to});
-            squares = clear_bit(squares, to);
-        }
-        knights = clear_bit(knights, from);
-    }
-
-    uint64_t steps = white_pawn_step(b.white_pawns, ~all_pieces);
-    while (steps != 0) {
-        const int to = std::countr_zero(steps);
-        moves.push_back({.from = to - 8, .to = to});
-        steps = clear_bit(steps, to);
-    }
-
-    uint64_t doubles = white_pawn_double(b.white_pawns, ~all_pieces);
-    while (doubles != 0) {
-        const int to = std::countr_zero(doubles);
-        moves.push_back({.from = to - 16, .to = to});
-        doubles = clear_bit(doubles, to);
-    }
-    std::cout << moves.size() << '\n';
+    std::cout << generate_moves(b).size() << '\n'; // White's opening moves
 
     make_move(b, {.from = 12, .to = 28}); // 1: e2 to e4
+    std::cout << generate_moves(b).size() << '\n'; // Black's replies
     make_move(b, {.from = 51, .to = 35}); // 2: d7 to d5
     make_move(b, {.from = 28, .to = 35}); // 3: e4 takes d5
 
