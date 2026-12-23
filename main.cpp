@@ -269,6 +269,32 @@ std::vector<Move> generate_moves(const Board &b) {
     return moves;
 }
 
+// true = check White's king, false = check Black's.
+bool king_attacked(const Board &b, const bool white) {
+    const uint64_t all_pieces = b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen |
+                                b.white_king | b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops |
+                                b.black_queen | b.black_king;
+
+    const uint64_t king = white ? b.white_king : b.black_king;
+    const int king_square = std::countr_zero(king);
+
+    const uint64_t enemy_knights = white ? b.black_knights : b.white_knights;
+    const uint64_t enemy_bishops = white ? b.black_bishops : b.white_bishops;
+    const uint64_t enemy_rooks = white ? b.black_rooks : b.white_rooks;
+    const uint64_t enemy_queen = white ? b.black_queen : b.white_queen;
+    const uint64_t enemy_king = white ? b.black_king : b.white_king;
+
+    // pawns capture in different directions, so each colour has its own function
+    const uint64_t pawn_hits =
+        white ? black_pawn_captures(b.black_pawns, king) : white_pawn_captures(b.white_pawns, king);
+
+    return pawn_hits != 0                                                                   // pawns
+           || (knight_moves(enemy_knights) & king) != 0                                     // knights
+           || (king_moves(enemy_king) & king) != 0                                          // king
+           || (rook_moves(king_square, all_pieces) & (enemy_rooks | enemy_queen)) != 0      // rows and columns
+           || (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0; // diagonals
+}
+
 uint64_t perft(const Board &b, int depth) {
     if (depth == 0) {
         return 1;
@@ -277,6 +303,8 @@ uint64_t perft(const Board &b, int depth) {
     for (const Move m : generate_moves(b)) {
         Board next = b;
         make_move(next, m);
+        if (king_attacked(next, b.white_to_move))
+            continue;
         total += perft(next, depth - 1);
     }
     return total;
@@ -295,10 +323,10 @@ int main() {
 
     std::cout << generate_moves(b).size() << '\n'; // White's opening moves
 
-    make_move(b, {.from = 12, .to = 28}); // 1: e2 to e4
+    make_move(b, {.from = 12, .to = 28});          // 1: e2 to e4
     std::cout << generate_moves(b).size() << '\n'; // Black's replies
-    make_move(b, {.from = 51, .to = 35}); // 2: d7 to d5
-    make_move(b, {.from = 28, .to = 35}); // 3: e4 takes d5
+    make_move(b, {.from = 51, .to = 35});          // 2: d7 to d5
+    make_move(b, {.from = 28, .to = 35});          // 3: e4 takes d5
 
     print_board(b.white_pawns);
     std::cout << '\n';
