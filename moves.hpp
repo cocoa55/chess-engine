@@ -2,6 +2,7 @@
 
 #include "board.hpp"
 
+#include <array>
 #include <bit>
 #include <cstdlib>
 #include <numeric>
@@ -170,6 +171,28 @@ inline void make_move(Board &b, const Move m) {
     b.white_to_move = !b.white_to_move;
 }
 
+// rook_lines[square] is every square on the same row and column.
+// Sliding is slow, so we do it once per square when the program starts, then just look it up.
+inline std::array<uint64_t, 64> make_rook_lines() {
+    std::array<uint64_t, 64> lines{};
+    for (int square = 0; square < 64; square++) {
+        lines[square] = rook_moves(square, 0); // 0 = empty board
+    }
+    return lines;
+}
+
+// bishop_lines[square] is the same for the diagonals.
+inline std::array<uint64_t, 64> make_bishop_lines() {
+    std::array<uint64_t, 64> lines{};
+    for (int square = 0; square < 64; square++) {
+        lines[square] = bishop_moves(square, 0);
+    }
+    return lines;
+}
+
+inline const std::array<uint64_t, 64> rook_lines = make_rook_lines();
+inline const std::array<uint64_t, 64> bishop_lines = make_bishop_lines();
+
 // true = check White's king, false = check Black's.
 inline bool king_attacked(const Board &b, const bool white) {
     const uint64_t all_pieces = b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen |
@@ -189,11 +212,14 @@ inline bool king_attacked(const Board &b, const bool white) {
     const uint64_t pawn_hits =
         white ? black_pawn_captures(b.black_pawns, king) : white_pawn_captures(b.white_pawns, king);
 
-    return pawn_hits != 0                                                                   // pawns
-           || (knight_moves(enemy_knights) & king) != 0                                     // knights
-           || (king_moves(enemy_king) & king) != 0                                          // king
-           || (rook_moves(king_square, all_pieces) & (enemy_rooks | enemy_queen)) != 0      // rows and columns
-           || (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0; // diagonals
+    // only slide if an enemy piece is on the king's lines at all
+    return pawn_hits != 0                                // pawns
+           || (knight_moves(enemy_knights) & king) != 0  // knights
+           || (king_moves(enemy_king) & king) != 0       // king
+           || ((rook_lines[king_square] & (enemy_rooks | enemy_queen)) != 0 && // rows and columns
+               (rook_moves(king_square, all_pieces) & (enemy_rooks | enemy_queen)) != 0)
+           || ((bishop_lines[king_square] & (enemy_bishops | enemy_queen)) != 0 && // diagonals
+               (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0);
 }
 
 // One loop per piece type, so it never asks which piece it's holding.
