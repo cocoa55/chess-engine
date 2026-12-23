@@ -269,6 +269,18 @@ std::vector<Move> generate_moves(const Board &b) {
     return moves;
 }
 
+uint64_t perft(const Board &b, int depth) {
+    if (depth == 0) {
+        return 1;
+    }
+    uint64_t total = 0;
+    for (const Move m : generate_moves(b)) {
+        Board next = b;
+        make_move(next, m);
+        total += perft(next, depth - 1);
+    }
+    return total;
+}
 } // namespace
 int main() {
     Board b = starting_board();
@@ -292,7 +304,7 @@ int main() {
     std::cout << '\n';
     print_board(b.black_pawns);
 
-    Board start = starting_board();
+    const Board start = starting_board();
     size_t total = 0;
 
     for (const Move m : generate_moves(start)) {
@@ -302,5 +314,6 @@ int main() {
     }
 
     std::cout << total << '\n';
+    std::cout << perft(start, 4) << '\n'; // should be 197281
     return 0;
 }
