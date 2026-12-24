@@ -187,7 +187,8 @@ inline void uci_loop() {
 
         if (command == "uci") {
             say("id name chess-engine\nid author robbie\n"
-                "option name Threads type spin default 1 min 1 max 256\nuciok");
+                "option name Threads type spin default 1 min 1 max 256\n"
+                "option name Hash type spin default 16 min 1 max 4096\nuciok");
         } else if (command == "isready") {
             say("readyok");
         } else if (command == "ucinewgame") {
@@ -196,11 +197,14 @@ inline void uci_loop() {
             history.clear();
             table.clear();
         } else if (command == "setoption") { // "setoption name Threads value 4"
+            stop();
             std::string word, name;
             int value = 1;
             in >> word >> name >> word >> value;
             if (name == "Threads") {
                 threads = std::clamp(value, 1, 256);
+            } else if (name == "Hash") { // in megabytes
+                table.resize(std::clamp(value, 1, 4096));
             }
         } else if (command == "position") {
             b = read_position(in, history);

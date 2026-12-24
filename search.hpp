@@ -17,8 +17,7 @@
 constexpr int infinity = 1'000'000; // beyond any real score
 constexpr int mate = 900'000;       // mate - ply when White mates, -mate + ply when Black does
 
-constexpr size_t table_entries = 1 << 20; // 16 MB, has to be a power of two
-inline HashTable table(table_entries);
+inline HashTable table(16); // megabytes, the Hash setting changes it. Another size here changes the bench total
 
 // the positions that some thread is searching right now
 inline std::array<std::atomic<uint64_t>, 1 << 15> busy{};

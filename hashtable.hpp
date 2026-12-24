@@ -38,7 +38,14 @@ struct HashTable
 {
     std::vector<Slot> slots;
 
-    explicit HashTable(const size_t count) : slots(count) {}
+    explicit HashTable(const size_t megabytes) { resize(megabytes); }
+
+    // also empties the table. Only while no search is running
+    void resize(const size_t megabytes) {
+        const size_t count = megabytes * 1024 * 1024 / sizeof(Slot);
+        slots = std::vector<Slot>(); // give the old memory back first
+        slots = std::vector<Slot>(std::bit_floor(count)); // slot() needs a power of two
+    }
 
     size_t slot(const uint64_t fingerprint) const {
         return fingerprint & (slots.size() - 1);
