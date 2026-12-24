@@ -334,10 +334,19 @@ inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, in
     const bool in_check = king_attacked(b, b.white_to_move);
     me.history.push_back(b.hash);
 
-    // if we could even pass and still be too far ahead, the other side won't let us get here
-    if (depth >= 3 && beta - alpha == 1 && !in_check && !only_pawns(b)) {
+    if (beta - alpha == 1 && !in_check) {
         const auto too_good = [&](const int score) { return b.white_to_move ? score >= beta : score <= alpha; };
-        if (too_good(evaluate(b))) {
+        const int now = evaluate(b);
+
+        // so far ahead that the few moves left won't change it
+        const int margin = 80 * depth; // most of a pawn for each move
+        if (depth <= 6 && std::abs(alpha) < mate - 1000 && too_good(b.white_to_move ? now - margin : now + margin)) {
+            me.history.pop_back();
+            return now;
+        }
+
+        // if we could even pass and still be too far ahead, the other side won't let us get here
+        if (depth >= 3 && !only_pawns(b) && too_good(now)) {
             const int score = search(pass(b), depth - 3 - depth / 4, me, alpha, beta, ply + 1);
             if (me.stopped || too_good(score)) {
                 me.history.pop_back();
