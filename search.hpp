@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <thread>
@@ -231,10 +232,42 @@ inline bool is_draw(const Board &b, const std::vector<uint64_t> &history) {
     return false;
 }
 
+inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, int beta = infinity,
+                  int ply = 0);
+
+// how much less deep to look at an unlikely move, after `tried` better ones
+inline int less_depth(const int depth, const int tried) {
+    if (depth < 3 || tried < 3) {
+        return 0;
+    }
+    const int less = 0.75 + std::log(depth) * std::log(tried) / 2.25; // found by trial, 1 to 3 most of the time
+    return std::min(less, depth - 2);
+}
+
+// the score after a move, where `next` is the board after it
+inline int search_move(const Board &next, const int depth, Worker &me, const int alpha, const int beta, const int ply,
+                       const int tried, const bool unlikely) {
+    if (tried > 0) {
+        // the best move probably came first, so only ask "is this one better?", which is quicker than its exact score
+        const bool white = !next.white_to_move;
+        const int low = white ? alpha : beta - 1;
+        const auto better = [&](const int score) { return white ? score > alpha : score < beta; };
+
+        const int less = unlikely ? less_depth(depth, tried) : 0;
+        int score = search(next, depth - 1 - less, me, low, low + 1, ply);
+        if (less > 0 && better(score)) {
+            score = search(next, depth - 1, me, low, low + 1, ply); // a surprise, so look at the full depth
+        }
+        if (!better(score) || (white ? score >= beta : score <= alpha)) {
+            return score;
+        }
+    }
+    return search(next, depth - 1, me, alpha, beta, ply);
+}
+
 // the score of this board if both sides play their best for `depth` moves
 // ply = how many moves this is past the position on the real board
-inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, int beta = infinity,
-                  int ply = 0) {
+inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, int ply) {
     if (me.should_stop()) {
         return 0; // think() throws this whole depth away
     }
@@ -261,6 +294,8 @@ inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, 
     int best = b.white_to_move ? -infinity : infinity; // worse than any real score
     Move best_reply{};
     bool has_move = false;
+    int tried = 0;
+    const bool in_check = king_attacked(b, b.white_to_move);
     me.history.push_back(b.hash);
     const MoveList moves = put_first(sorted_moves(b, me.quiet_memory, ply), try_first);
     InplaceVector<uint8_t, 256> later; // moves that another thread was already on
@@ -281,7 +316,9 @@ inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, 
             mark.set();
         }
         has_move = true; // this move is legal
-        const int score = search(next, depth - 1, me, alpha, beta, ply + 1);
+        const bool unlikely = !in_check && !is_capture(b, m) && m.promotion() == no_promotion &&
+                              !king_attacked(next, next.white_to_move);
+        const int score = search_move(next, depth, me, alpha, beta, ply + 1, tried++, unlikely);
         if (depth >= busy_depth) {
             mark.clear();
         }
@@ -308,7 +345,7 @@ inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, 
     }
     me.history.pop_back();
     if (!has_move) {
-        if (!king_attacked(b, b.white_to_move)) {
+        if (!in_check) {
             return 0; // stalemate, a draw
         }
         return b.white_to_move ? -mate + ply : mate - ply; // checkmate, the sooner the better
@@ -335,6 +372,7 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
     int beta = infinity;
     Move chosen{};
     bool has_move = false;
+    int tried = 0;
     me.history.push_back(b.hash);
     const MoveList moves = put_first(sorted_moves(b, me.quiet_memory, 0), try_first);
     InplaceVector<uint8_t, 256> later;
@@ -352,7 +390,7 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
             continue;
         }
         mark.set();
-        const int score = search(next, depth - 1, me, alpha, beta, 1);
+        const int score = search_move(next, depth, me, alpha, beta, 1, tried++, false);
         mark.clear();
         const bool better = b.white_to_move ? score > best : score < best;
         if (!has_move || better) { // always take the first legal move, even if it loses
