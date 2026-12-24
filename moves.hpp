@@ -216,7 +216,7 @@ inline bool king_attacked(const Board &b, const bool white) {
                (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0);
 }
 
-inline MoveList generate_moves(const Board &b) {
+template <bool OnlyCaptures = false> MoveList generate_moves(const Board &b) {
     const uint64_t white_pieces =
         b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
     const uint64_t black_pieces =
@@ -224,10 +224,11 @@ inline MoveList generate_moves(const Board &b) {
     const uint64_t all_pieces = white_pieces | black_pieces;
     const bool white = b.white_to_move;
     const uint64_t own_pieces = white ? white_pieces : black_pieces;
+    const uint64_t enemy_pieces = white ? black_pieces : white_pieces;
+    const uint64_t targets = OnlyCaptures ? enemy_pieces : ~own_pieces; // where a piece may land
 
     MoveList moves;
     const auto add_moves = [&](const int from, uint64_t squares) {
-        squares &= ~own_pieces;
         while (squares != 0) {
             const int to = std::countr_zero(squares);
             moves.push_back({.from = from, .to = to, .promotion = 0});
@@ -239,11 +240,12 @@ inline MoveList generate_moves(const Board &b) {
     while (pawns != 0) {
         const int from = std::countr_zero(pawns);
         const uint64_t pawn = set_bit(0, from);
-        const uint64_t squares =
-            white ? white_pawn_step(pawn, ~all_pieces) | white_pawn_double(pawn, ~all_pieces) |
-                        white_pawn_captures(pawn, black_pieces | b.en_passant)
-                  : black_pawn_step(pawn, ~all_pieces) | black_pawn_double(pawn, ~all_pieces) |
-                        black_pawn_captures(pawn, white_pieces | b.en_passant);
+        uint64_t squares = white ? white_pawn_captures(pawn, black_pieces | b.en_passant)
+                                 : black_pawn_captures(pawn, white_pieces | b.en_passant);
+        if (!OnlyCaptures) {
+            squares |= white ? white_pawn_step(pawn, ~all_pieces) | white_pawn_double(pawn, ~all_pieces)
+                             : black_pawn_step(pawn, ~all_pieces) | black_pawn_double(pawn, ~all_pieces);
+        }
 
         constexpr uint64_t last_rows = 0xFF000000000000FF;
         add_moves(from, squares & ~last_rows);
@@ -262,35 +264,35 @@ inline MoveList generate_moves(const Board &b) {
     uint64_t knights = white ? b.white_knights : b.black_knights;
     while (knights != 0) {
         const int from = std::countr_zero(knights);
-        add_moves(from, knight_moves(set_bit(0, from)));
+        add_moves(from, knight_moves(set_bit(0, from)) & targets);
         knights = clear_bit(knights, from);
     }
 
     uint64_t bishops = white ? b.white_bishops : b.black_bishops;
     while (bishops != 0) {
         const int from = std::countr_zero(bishops);
-        add_moves(from, bishop_moves(from, all_pieces));
+        add_moves(from, bishop_moves(from, all_pieces) & targets);
         bishops = clear_bit(bishops, from);
     }
 
     uint64_t rooks = white ? b.white_rooks : b.black_rooks;
     while (rooks != 0) {
         const int from = std::countr_zero(rooks);
-        add_moves(from, rook_moves(from, all_pieces));
+        add_moves(from, rook_moves(from, all_pieces) & targets);
         rooks = clear_bit(rooks, from);
     }
 
     uint64_t queens = white ? b.white_queen : b.black_queen;
     while (queens != 0) {
         const int from = std::countr_zero(queens);
-        add_moves(from, queen_moves(from, all_pieces));
+        add_moves(from, queen_moves(from, all_pieces) & targets);
         queens = clear_bit(queens, from);
     }
 
     uint64_t kings = white ? b.white_king : b.black_king;
     while (kings != 0) {
         const int from = std::countr_zero(kings);
-        add_moves(from, king_moves(set_bit(0, from)));
+        add_moves(from, king_moves(set_bit(0, from)) & targets);
         kings = clear_bit(kings, from);
     }
 
@@ -301,7 +303,7 @@ inline MoveList generate_moves(const Board &b) {
         return !king_attacked(moved, white);
     };
 
-    if (is_set(b.unmoved, home)) {
+    if (!OnlyCaptures && is_set(b.unmoved, home)) { // castling never captures
         const uint64_t right = set_bit(0, home + 1) | set_bit(0, home + 2);
         const uint64_t left = set_bit(0, home - 1) | set_bit(0, home - 2) | set_bit(0, home - 3);
         if (is_set(b.unmoved, home + 3) && (all_pieces & right) == 0 && safe(home) && safe(home + 1)) {
@@ -313,6 +315,8 @@ inline MoveList generate_moves(const Board &b) {
     }
     return moves;
 }
+
+inline MoveList generate_captures(const Board &b) { return generate_moves<true>(b); }
 
 inline uint64_t perft(const Board &b, int depth) {
     if (depth == 0) {

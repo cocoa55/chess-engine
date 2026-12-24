@@ -32,15 +32,12 @@ constexpr int piece_rank(const Board &b, const int square) {
            6 * is_set(b.white_king | b.black_king, square);
 }
 
-// only the captures, best first: take the biggest piece, using the smallest piece
-inline MoveList sorted_captures(const Board &b, const MoveList &moves) {
+// the captures, best first: take the biggest piece, using the smallest piece
+inline MoveList sorted_captures(const Board &b) {
     Move sorted[256];
     int scores[256];
     int count = 0;
-    for (const Move m : moves) {
-        if (!is_capture(b, m)) {
-            continue;
-        }
+    for (const Move m : generate_captures(b)) {
         const int score = 10 * piece_rank(b, m.to) - piece_rank(b, m.from);
         int i = count;
         while (i > 0 && scores[i - 1] < score) { // slide worse captures back one place
@@ -62,9 +59,8 @@ inline MoveList sorted_captures(const Board &b, const MoveList &moves) {
 
 // the captures, then everything else
 inline MoveList sorted_moves(const Board &b) {
-    const MoveList moves = generate_moves(b);
-    MoveList sorted = sorted_captures(b, moves);
-    for (const Move m : moves) {
+    MoveList sorted = sorted_captures(b);
+    for (const Move m : generate_moves(b)) {
         if (!is_capture(b, m)) {
             sorted.push_back(m);
         }
@@ -84,7 +80,7 @@ inline int search_captures(const Board &b, int alpha, int beta) {
     if (alpha >= beta) {
         return best;
     }
-    for (const Move m : sorted_captures(b, generate_moves(b))) {
+    for (const Move m : sorted_captures(b)) {
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {
