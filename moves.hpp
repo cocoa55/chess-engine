@@ -93,14 +93,13 @@ inline void make_move(Board &b, const Move m) {
     const bool is_king = is_set(b.white_king | b.black_king, m.from());
 
     uint64_t hash = b.hash ^ en_passant_hash(b); // take the old en passant square out
-    Score score = b.score;
     const auto add = [&](const int piece, const int square) {
         hash ^= piece_keys[piece][square];
-        score.add(piece_scores[piece][square]);
+        add_piece(b.sums, piece, square);
     };
     const auto remove = [&](const int piece, const int square) {
         hash ^= piece_keys[piece][square];
-        score.add(piece_scores[piece][square], -1);
+        remove_piece(b.sums, piece, square);
     };
 
     bool captured = false;
@@ -111,13 +110,12 @@ inline void make_move(Board &b, const Move m) {
         if (is_set(*pieces, m.to())) {
             *pieces = clear_bit(*pieces, m.to()); // captured
             remove(piece, m.to());
-            b.pieces_left -= piece_weight[piece];
             captured = true;
         }
         if (is_set(*pieces, m.from())) {
             *pieces = move_piece(*pieces, m.from(), m.to()); // moved
-            remove(piece, m.from());
-            add(piece, m.to());
+            hash ^= piece_keys[piece][m.from()] ^ piece_keys[piece][m.to()];
+            move_piece(b.sums, piece, m.from(), m.to());
         }
         piece++;
     }
@@ -160,7 +158,6 @@ inline void make_move(Board &b, const Move m) {
         }
         remove(white ? white_pawn : black_pawn, m.to());
         add(promoted, m.to());
-        b.pieces_left += piece_weight[promoted];
     }
 
     // castling: the king moved two squares, so the rook jumps to his other side
@@ -170,8 +167,8 @@ inline void make_move(Board &b, const Move m) {
         const int rook_to = m.to() > m.from() ? m.to() - 1 : m.to() + 1;   // f or d
         const int rook = white ? white_rook : black_rook;
         rooks = move_piece(rooks, rook_from, rook_to);
-        remove(rook, rook_from);
-        add(rook, rook_to);
+        hash ^= piece_keys[rook][rook_from] ^ piece_keys[rook][rook_to];
+        move_piece(b.sums, rook, rook_from, rook_to);
     }
     // a piece that left its square has moved, and a piece that got captured is gone
     const uint64_t unmoved = clear_bit(clear_bit(b.unmoved, m.from()), m.to());
@@ -183,7 +180,6 @@ inline void make_move(Board &b, const Move m) {
     b.quiet_moves = is_pawn || captured ? 0 : b.quiet_moves + 1;
     b.white_to_move = !b.white_to_move;
     b.hash = hash ^ black_to_move_key ^ en_passant_hash(b);
-    b.score = score;
 }
 
 constexpr std::array<uint64_t, 64> make_rook_lines() {
