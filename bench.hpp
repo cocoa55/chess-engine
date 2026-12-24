@@ -27,16 +27,16 @@ inline void run_bench() {
     double best_seconds = 0;
 
     for (int run = 1; run <= bench_runs; run++) {
-        positions_searched = 0;
+        Worker me;
         table.clear(); // or later runs would just look up the first one's answers
         const auto start = std::chrono::steady_clock::now();
         for (const char *fen : bench_positions) {
-            best_move(board_from_fen(fen), bench_depth);
+            best_move(board_from_fen(fen), bench_depth, me);
         }
         const std::chrono::duration<double> time = std::chrono::steady_clock::now() - start;
 
         std::cout << "run " << run << ": " << time.count() << " s" << std::endl;
-        total = positions_searched;
+        total = me.positions;
         best_seconds = run == 1 ? time.count() : std::min(best_seconds, time.count());
     }
 
