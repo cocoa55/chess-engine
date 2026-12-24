@@ -47,7 +47,7 @@ inline void run_bench() {
     std::cout << "speed:      " << total / best_seconds / 1'000'000 << " million positions per second\n";
 }
 
-constexpr int threads_depth = 7;
+constexpr int threads_depth = 10;
 constexpr int threads_runs = 3;
 
 // ./chess threads: how much sooner do more threads get to the same depth?
