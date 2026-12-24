@@ -4,8 +4,10 @@
 #include <cctype>
 #include <chrono>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "board.hpp"
@@ -14,6 +16,7 @@
 
 // UCI is how chess apps talk to engines: they send lines of text, and we print lines back.
 // std::endl matters here, because it sends each reply right away instead of holding on to it.
+// One thread reads the lines and another one searches, so "stop" gets through during a search.
 
 constexpr int max_depth = 64;
 constexpr int default_time = 1000; // for a "go" that doesn't say how long, in milliseconds
@@ -135,6 +138,8 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
             in >> move_time;
         } else if (word == "depth") {
             in >> depth;
+        } else if (word == "infinite") {
+            return think(b, max_depth, forever, history, threads).move;
         }
     }
 
@@ -150,10 +155,30 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
                  std::chrono::milliseconds(std::max(time, 1)), history, threads).move;
 }
 
+// both threads print, and this keeps their lines whole
+inline void say(const std::string &line) {
+    static std::mutex printing;
+    const std::lock_guard lock(printing);
+    std::cout << line << std::endl;
+}
+
 inline void uci_loop() {
+    std::thread searcher;
+    const auto wait = [&] {
+        if (searcher.joinable()) {
+            searcher.join(); // it has answered once this returns
+        }
+    };
+    const auto stop = [&] {
+        stop_search = true;
+        stop_search.notify_all();
+        wait();
+    };
+
     Board b = starting_board();
     std::vector<uint64_t> history;
     int threads = 1;
+    bool no_limit = false;
     std::string line;
     while (std::getline(std::cin, line)) {
         std::istringstream in(line);
@@ -161,13 +186,12 @@ inline void uci_loop() {
         in >> command;
 
         if (command == "uci") {
-            std::cout << "id name chess-engine\n";
-            std::cout << "id author robbie\n";
-            std::cout << "option name Threads type spin default 1 min 1 max 256\n";
-            std::cout << "uciok" << std::endl;
+            say("id name chess-engine\nid author robbie\n"
+                "option name Threads type spin default 1 min 1 max 256\nuciok");
         } else if (command == "isready") {
-            std::cout << "readyok" << std::endl;
+            say("readyok");
         } else if (command == "ucinewgame") {
+            stop();
             b = starting_board();
             history.clear();
             table.clear();
@@ -181,12 +205,24 @@ inline void uci_loop() {
         } else if (command == "position") {
             b = read_position(in, history);
         } else if (command == "go") {
-            const Move m = go(in, b, history, threads);
-            const bool no_moves = m.from() == m.to(); // checkmate or stalemate
-            std::cout << "bestmove " << (no_moves ? "0000" : move_name(m)) << std::endl;
+            stop();
+            stop_search = false; // here and not in the new thread, or it could wipe out a "stop" that comes right after
+            no_limit = line.find("infinite") != std::string::npos;
+            searcher = std::thread([line, b, history, threads] {
+                std::istringstream words(line);
+                const Move m = go(words, b, history, threads);
+                const bool no_moves = m.from() == m.to(); // checkmate or stalemate
+                say("bestmove " + (no_moves ? "0000" : move_name(m)));
+            });
+        } else if (command == "stop") {
+            stop();
         } else if (command == "quit") {
+            stop();
             return;
         }
-        // "stop" does nothing yet: we only read the next line once we've answered
     }
+    if (no_limit) { // the app is gone, so nobody will say "stop"
+        stop();
+    }
+    wait();
 }

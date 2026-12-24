@@ -73,6 +73,7 @@ inline void run_threads_bench() {
             double seconds = 0;
             for (const char *fen : bench_positions) {
                 table.clear();
+                stop_search = false;
                 const auto start = Clock::now();
                 positions += think(board_from_fen(fen), threads_depth, std::chrono::hours(1), {}, count).positions;
                 seconds += std::chrono::duration<double>(Clock::now() - start).count();

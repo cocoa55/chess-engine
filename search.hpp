@@ -37,7 +37,7 @@ struct Busy {
 
 using Clock = std::chrono::steady_clock;
 
-inline std::atomic<bool> stop_search = false; // one flag that every thread looks at
+inline std::atomic<bool> stop_search = false; // one flag that every thread looks at. Clear it before think()
 
 // what each searching thread keeps to itself
 struct Worker {
@@ -324,6 +324,8 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
     return chosen;
 }
 
+constexpr std::chrono::milliseconds forever = std::chrono::hours(24 * 365);
+
 struct Thought {
     Move move;
     uint64_t positions; // all threads together
@@ -333,7 +335,6 @@ struct Thought {
 inline Thought think(const Board &b, const int max_depth, const std::chrono::milliseconds time,
                      const std::vector<uint64_t> &history, const int threads) {
     const Clock::time_point start = Clock::now();
-    stop_search = false;
 
     Worker me{.history = history, .deadline = start + time, .next_check = Worker::never};
     Move chosen = best_move(b, 1, me); // this one always finishes, so there's always a move to play
@@ -364,6 +365,9 @@ inline Thought think(const Board &b, const int max_depth, const std::chrono::mil
         chosen = m;
     }
 
+    if (time == forever) {
+        stop_search.wait(false); // even if there is nothing left to search, only answer after "stop"
+    }
     stop_search = true;
     for (std::thread &helper : helpers) {
         helper.join(); // wait for it to finish
