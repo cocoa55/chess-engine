@@ -10,6 +10,11 @@ struct InplaceVector {
         count++;
     }
 
+    constexpr const T &operator[](const size_t i) const {
+        assert(i < count);
+        return data[i];
+    }
+
     constexpr const T *begin() const { return data; }
 
     constexpr const T *end() const { return data + count; }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -18,6 +19,21 @@ constexpr int mate = 900'000;       // mate - ply when White mates, -mate + ply 
 
 constexpr size_t table_entries = 1 << 20; // 16 MB, has to be a power of two
 inline HashTable table(table_entries);
+
+// the positions that some thread is searching right now
+inline std::array<std::atomic<uint64_t>, 1 << 15> busy{};
+constexpr int busy_depth = 3; // below this, a search is over before anyone could skip it
+
+struct Busy {
+    uint64_t key;
+    std::atomic<uint64_t> &spot;
+
+    Busy(const Board &b, const int depth) : key(b.hash + depth), spot(busy[key % busy.size()]) {}
+
+    bool is_set() const { return spot.load(std::memory_order_relaxed) == key; }
+    void set() { spot.store(key, std::memory_order_relaxed); }
+    void clear() { spot.store(0, std::memory_order_relaxed); }
+};
 
 using Clock = std::chrono::steady_clock;
 
@@ -203,14 +219,29 @@ inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, 
     Move best_reply{};
     bool has_move = false;
     me.history.push_back(b.hash);
-    for (const Move m : put_first(sorted_moves(b), try_first)) {
+    const MoveList moves = put_first(sorted_moves(b), try_first);
+    InplaceVector<uint8_t, 256> later; // moves that another thread was already on
+    for (size_t i = 0; i < moves.size() + later.size(); i++) {
+        const bool second_time = i >= moves.size();
+        const Move m = moves[second_time ? later[i - moves.size()] : i];
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {
             continue;
         }
+        Busy mark(next, depth);
+        if (depth >= busy_depth) {
+            if (has_move && !second_time && mark.is_set()) { // never skip the first move: it's usually the best
+                later.push_back(i);
+                continue;
+            }
+            mark.set();
+        }
         has_move = true; // this move is legal
         const int score = search(next, depth - 1, me, alpha, beta, ply + 1);
+        if (depth >= busy_depth) {
+            mark.clear();
+        }
         if (me.stopped) {
             me.history.pop_back();
             return 0;
@@ -259,13 +290,24 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
     Move chosen{};
     bool has_move = false;
     me.history.push_back(b.hash);
-    for (const Move m : put_first(sorted_moves(b), try_first)) {
+    const MoveList moves = put_first(sorted_moves(b), try_first);
+    InplaceVector<uint8_t, 256> later;
+    for (size_t i = 0; i < moves.size() + later.size(); i++) {
+        const bool second_time = i >= moves.size();
+        const Move m = moves[second_time ? later[i - moves.size()] : i];
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {
             continue;
         }
+        Busy mark(next, depth);
+        if (has_move && !second_time && mark.is_set()) {
+            later.push_back(i);
+            continue;
+        }
+        mark.set();
         const int score = search(next, depth - 1, me, alpha, beta, 1);
+        mark.clear();
         const bool better = b.white_to_move ? score > best : score < best;
         if (!has_move || better) { // always take the first legal move, even if it loses
             best = score;
