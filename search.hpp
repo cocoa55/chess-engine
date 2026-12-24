@@ -232,6 +232,12 @@ inline bool is_draw(const Board &b, const std::vector<uint64_t> &history) {
     return false;
 }
 
+// a move that another thread was already on
+struct Skipped {
+    uint8_t index;
+    uint8_t tried; // moves before it, so that every thread looks at it equally deep
+};
+
 inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, int beta = infinity,
                   int ply = 0);
 
@@ -298,10 +304,10 @@ inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, in
     const bool in_check = king_attacked(b, b.white_to_move);
     me.history.push_back(b.hash);
     const MoveList moves = put_first(sorted_moves(b, me.quiet_memory, ply), try_first);
-    InplaceVector<uint8_t, 256> later; // moves that another thread was already on
+    InplaceVector<Skipped, 256> later;
     for (size_t i = 0; i < moves.size() + later.size(); i++) {
         const bool second_time = i >= moves.size();
-        const Move m = moves[second_time ? later[i - moves.size()] : i];
+        const Move m = moves[second_time ? later[i - moves.size()].index : i];
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {
@@ -310,7 +316,7 @@ inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, in
         Busy mark(next, depth);
         if (depth >= busy_depth) {
             if (has_move && !second_time && mark.is_set()) { // never skip the first move: it's usually the best
-                later.push_back(i);
+                later.push_back({static_cast<uint8_t>(i), static_cast<uint8_t>(tried++)});
                 continue;
             }
             mark.set();
@@ -318,7 +324,8 @@ inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, in
         has_move = true; // this move is legal
         const bool unlikely = !in_check && !is_capture(b, m) && m.promotion() == no_promotion &&
                               !king_attacked(next, next.white_to_move);
-        const int score = search_move(next, depth, me, alpha, beta, ply + 1, tried++, unlikely);
+        const int place = second_time ? later[i - moves.size()].tried : tried++;
+        const int score = search_move(next, depth, me, alpha, beta, ply + 1, place, unlikely);
         if (depth >= busy_depth) {
             mark.clear();
         }
