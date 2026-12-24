@@ -168,7 +168,7 @@ inline void uci_loop() {
         } else if (command == "ucinewgame") {
             b = starting_board();
             history.clear();
-            table.entries.assign(table_entries, {});
+            table.clear();
         } else if (command == "position") {
             b = read_position(in, history);
         } else if (command == "go") {

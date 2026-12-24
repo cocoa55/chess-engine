@@ -28,7 +28,7 @@ inline void run_bench() {
 
     for (int run = 1; run <= bench_runs; run++) {
         positions_searched = 0;
-        table.entries.assign(table_entries, {}); // or later runs would just look up the first one's answers
+        table.clear(); // or later runs would just look up the first one's answers
         const auto start = std::chrono::steady_clock::now();
         for (const char *fen : bench_positions) {
             best_move(board_from_fen(fen), bench_depth);

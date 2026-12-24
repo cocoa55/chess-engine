@@ -181,15 +181,15 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
         return search_captures(b, alpha, beta);
     }
 
-    const Entry *known = table.find(b.hash);
-    if (known != nullptr && known->depth >= depth) {
+    const std::optional<Entry> known = table.find(b.hash);
+    if (known && known->depth >= depth) {
         const int score = score_from_table(known->score, ply);
         if (known->bound == Bound::exact || (known->bound == Bound::at_least && score >= beta) ||
             (known->bound == Bound::at_most && score <= alpha)) {
             return score;
         }
     }
-    const Move try_first = known != nullptr ? known->move : Move{}; // Move{} is a1 to a1, never a real move
+    const Move try_first = known ? known->move : Move{}; // Move{} is a1 to a1, never a real move
 
     const int alpha_before = alpha;
     const int beta_before = beta;
