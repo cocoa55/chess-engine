@@ -4,6 +4,10 @@
 #include <array>
 #include <cstdint>
 
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
+
 #include "network_weights.hpp"
 
 // The first layer of the network, added up piece by piece, so a move only has to change the pieces it touches.
@@ -52,6 +56,27 @@ constexpr void move_piece(Neurons &sums, const int piece, const int from, const 
     }
 }
 
+#ifdef __aarch64__ // 64-bit Arm, like Apple's chips: 8 numbers at a time
+static_assert(neurons % 8 == 0);
+
+inline int output_half(const std::array<int16_t, neurons> &sums, const int16_t *weights) {
+    const int16x8_t zero = vdupq_n_s16(0);
+    const int16x8_t limit = vdupq_n_s16(full);
+    int32x4_t low = vdupq_n_s32(0);
+    int32x4_t high = vdupq_n_s32(0);
+    for (int i = 0; i < neurons; i += 8) {
+        int16x8_t x = vld1q_s16(sums.data() + i);
+        x = vmaxq_s16(x, zero);
+        x = vminq_s16(x, limit);
+        x = vmulq_s16(x, x); // full is 181, the biggest number whose square still fits
+
+        const int16x8_t w = vld1q_s16(weights + i);
+        low = vmlal_s16(low, vget_low_s16(x), vget_low_s16(w));
+        high = vmlal_high_s16(high, x, w);
+    }
+    return vaddvq_s32(vaddq_s32(low, high));
+}
+#else
 constexpr int output_half(const std::array<int16_t, neurons> &sums, const int16_t *weights) {
     int total = 0;
     for (int i = 0; i < neurons; i++) {
@@ -61,9 +86,10 @@ constexpr int output_half(const std::array<int16_t, neurons> &sums, const int16_
     }
     return total;
 }
+#endif
 
 // in hundredths of a pawn, above 0 = the side to move is ahead
-constexpr int network_score(const Neurons &sums, const bool white_to_move, const int pieces) {
+inline int network_score(const Neurons &sums, const bool white_to_move, const int pieces) {
     const int set = (pieces - 1) * output_sets / 32;
     const auto &own = white_to_move ? sums.white : sums.black;
     const auto &enemy = white_to_move ? sums.black : sums.white;
