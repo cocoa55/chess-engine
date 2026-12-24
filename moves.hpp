@@ -1,10 +1,10 @@
 #pragma once
 
 #include "board.hpp"
+#include "magic.hpp"
 
 #include <array>
 #include <bit>
-#include <cstdlib>
 #include <numeric>
 
 inline uint64_t file_mask(const int column) {
@@ -81,37 +81,6 @@ inline uint64_t black_pawn_captures(const uint64_t pawns, const uint64_t white_p
     const uint64_t right = (pawns & ~h) >> 7;
     const uint64_t left = (pawns & ~a) >> 9;
     return (left | right) & white_pieces;
-}
-
-// walk one direction until we leave the board or hit a piece
-inline uint64_t slide(const int square, const int row_step, const int column_step, const uint64_t all_pieces) {
-    uint64_t moves = 0;
-    int row = square / 8 + row_step;
-    int column = square % 8 + column_step;
-
-    while (row >= 0 && row < 8 && column >= 0 && column < 8) {
-        const int target = row * 8 + column;
-        moves = set_bit(moves, target);
-        if (is_set(all_pieces, target))
-            break; // hit something, stop here
-        row += row_step;
-        column += column_step;
-    }
-    return moves;
-}
-
-inline uint64_t rook_moves(const int square, const uint64_t all_pieces) {
-    return slide(square, 1, 0, all_pieces)     // up
-           | slide(square, -1, 0, all_pieces)  // down
-           | slide(square, 0, 1, all_pieces)   // right
-           | slide(square, 0, -1, all_pieces); // left
-}
-
-inline uint64_t bishop_moves(const int square, const uint64_t all_pieces) {
-    return slide(square, 1, 1, all_pieces)      // up right
-           | slide(square, 1, -1, all_pieces)   // up left
-           | slide(square, -1, 1, all_pieces)   // down right
-           | slide(square, -1, -1, all_pieces); // down left
 }
 
 inline uint64_t queen_moves(const int square, const uint64_t all_pieces) {
@@ -244,7 +213,7 @@ inline MoveList generate_moves(const Board &b) {
                   : black_pawn_step(pawn, ~all_pieces) | black_pawn_double(pawn, ~all_pieces) |
                         black_pawn_captures(pawn, white_pieces | b.en_passant);
 
-        const uint64_t last_rows = 0xFF000000000000FF;
+        constexpr uint64_t last_rows = 0xFF000000000000FF;
         add_moves(from, squares & ~last_rows);
 
         uint64_t promotions = squares & last_rows;
@@ -299,6 +268,7 @@ inline MoveList generate_moves(const Board &b) {
         (white ? moved.white_king : moved.black_king) = set_bit(0, square);
         return !king_attacked(moved, white);
     };
+
     if (is_set(b.unmoved, home)) {
         const uint64_t right = set_bit(0, home + 1) | set_bit(0, home + 2);
         const uint64_t left = set_bit(0, home - 1) | set_bit(0, home - 2) | set_bit(0, home - 3);

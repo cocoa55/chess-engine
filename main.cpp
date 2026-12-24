@@ -1,6 +1,7 @@
 #include "bench.hpp"
 #include "board.hpp"
 #include "evaluate.hpp"
+#include "magic.hpp"
 #include "moves.hpp"
 #include "search.hpp"
 #include "uci.hpp"
@@ -51,6 +52,8 @@ int main(const int argc, char **argv) {
         run_tests();
     } else if (argc > 1 && std::string(argv[1]) == "bench") {
         run_bench();
+    } else if (argc > 1 && std::string(argv[1]) == "magics") {
+        print_magics();
     } else {
         uci_loop(); // chess apps start the engine with no arguments
     }
