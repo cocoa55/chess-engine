@@ -6,8 +6,11 @@
 #include "evaluate.hpp"
 #include "moves.hpp"
 
+inline uint64_t positions_searched = 0; // for ./chess bench
+
 // the score of this board if both sides play their best for `depth` moves
 inline int search(const Board &b, int depth, int alpha = -1'000'000, int beta = 1'000'000) {
+    positions_searched++;
     if (depth == 0) {
         return evaluate(b);
     }
