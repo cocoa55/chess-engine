@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "inplacevector.hpp"
+#include "squares.hpp"
 
 constexpr bool is_set(const uint64_t board, int square) { return board & (uint64_t{1} << square); }
 
@@ -48,7 +49,10 @@ struct Board {
     uint64_t en_passant = 0; // the square a pawn just jumped over, 0 if none
     uint64_t unmoved = 0;    // kings and rooks that haven't moved yet, for castling
 
-    uint64_t hash = 0; // the fingerprint, kept up to date by make_move
+    // kept up to date by make_move
+    uint64_t hash = 0; // the fingerprint
+    Score score;       // material and squares, above 0 = White is ahead
+    int pieces_left = 0;
 };
 
 // the same order as in Board
@@ -144,6 +148,33 @@ constexpr uint64_t compute_hash(const Board &b) {
     return hash ^ castling_hash(b.unmoved) ^ en_passant_hash(b);
 }
 
+// the material and square score from scratch, for a new board
+constexpr Score compute_score(const Board &b) {
+    Score score;
+    int piece = 0;
+    for (uint64_t squares : {b.white_pawns, b.white_rooks, b.white_knights, b.white_bishops, b.white_queen,
+                             b.white_king, b.black_pawns, b.black_rooks, b.black_knights, b.black_bishops,
+                             b.black_queen, b.black_king}) {
+        while (squares != 0) {
+            const int square = std::countr_zero(squares);
+            score.add(piece_scores[piece][square]);
+            squares = clear_bit(squares, square);
+        }
+        piece++;
+    }
+    return score;
+}
+
+// in the order of Piece. 24 in total with every piece on the board, 0 with only kings and pawns
+constexpr std::array<int, 12> piece_weight = {0, 2, 1, 1, 4, 0, 0, 2, 1, 1, 4, 0};
+
+constexpr int compute_pieces_left(const Board &b) {
+    const int small = std::popcount(b.white_knights | b.white_bishops | b.black_knights | b.black_bishops);
+    const int rooks = std::popcount(b.white_rooks | b.black_rooks);
+    const int queens = std::popcount(b.white_queen | b.black_queen);
+    return small + 2 * rooks + 4 * queens;
+}
+
 struct Move {
     int from;
     int to;
@@ -178,6 +209,8 @@ constexpr Board starting_board() {
 
     b.unmoved = b.white_king | b.white_rooks | b.black_king | b.black_rooks;
     b.hash = compute_hash(b);
+    b.score = compute_score(b);
+    b.pieces_left = compute_pieces_left(b);
 
     return b;
 }

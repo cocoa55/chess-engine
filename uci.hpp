@@ -81,6 +81,8 @@ inline Board board_from_fen(const std::string &fen) {
         b.en_passant = set_bit(0, (en_passant[1] - '1') * 8 + (en_passant[0] - 'a'));
     }
     b.hash = compute_hash(b);
+    b.score = compute_score(b);
+    b.pieces_left = compute_pieces_left(b);
     return b;
 }
 
