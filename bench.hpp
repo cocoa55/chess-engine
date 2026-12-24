@@ -4,7 +4,6 @@
 #include <chrono>
 #include <iostream>
 #include <string>
-#include <vector>
 
 #include "board.hpp"
 #include "search.hpp"
@@ -14,7 +13,7 @@
 constexpr int bench_depth = 6;
 constexpr int bench_runs = 5;
 
-inline const std::vector<std::string> bench_positions = {
+constexpr const char *bench_positions[] = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",                 // start
     "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -",     // Kiwipete, very busy
     "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - -",  // busy middlegame
@@ -30,7 +29,7 @@ inline void run_bench() {
     for (int run = 1; run <= bench_runs; run++) {
         positions_searched = 0;
         const auto start = std::chrono::steady_clock::now();
-        for (const std::string &fen : bench_positions) {
+        for (const char *fen : bench_positions) {
             best_move(board_from_fen(fen), bench_depth);
         }
         const std::chrono::duration<double> time = std::chrono::steady_clock::now() - start;

@@ -11,7 +11,7 @@
 #include <vector>
 
 // walk one direction until we leave the board or hit a piece
-inline uint64_t slide(const int square, const int row_step, const int column_step, const uint64_t all_pieces) {
+constexpr uint64_t slide(const int square, const int row_step, const int column_step, const uint64_t all_pieces) {
     uint64_t moves = 0;
     int row = square / 8 + row_step;
     int column = square % 8 + column_step;
@@ -28,14 +28,14 @@ inline uint64_t slide(const int square, const int row_step, const int column_ste
 }
 
 // the slow versions, only used to fill the tables
-inline uint64_t slow_rook_moves(const int square, const uint64_t all_pieces) {
+constexpr uint64_t slow_rook_moves(const int square, const uint64_t all_pieces) {
     return slide(square, 1, 0, all_pieces)     // up
            | slide(square, -1, 0, all_pieces)  // down
            | slide(square, 0, 1, all_pieces)   // right
            | slide(square, 0, -1, all_pieces); // left
 }
 
-inline uint64_t slow_bishop_moves(const int square, const uint64_t all_pieces) {
+constexpr uint64_t slow_bishop_moves(const int square, const uint64_t all_pieces) {
     return slide(square, 1, 1, all_pieces)      // up right
            | slide(square, 1, -1, all_pieces)   // up left
            | slide(square, -1, 1, all_pieces)   // down right
@@ -46,7 +46,7 @@ using SlowMoves = uint64_t (*)(int square, uint64_t all_pieces);
 using Tables = std::array<std::vector<uint64_t>, 64>;
 
 // the squares where a piece can get in the way: the lines without their end squares
-inline std::array<uint64_t, 64> make_masks(const SlowMoves slow_moves) {
+constexpr std::array<uint64_t, 64> make_masks(const SlowMoves slow_moves) {
     std::array<uint64_t, 64> masks{};
     for (int square = 0; square < 64; square++) {
         const uint64_t own_row = uint64_t{0xFF} << (square / 8 * 8);
@@ -59,7 +59,7 @@ inline std::array<uint64_t, 64> make_masks(const SlowMoves slow_moves) {
 }
 
 // a mask with 10 squares needs a 10-bit index, so shift by 64 - 10
-inline std::array<int, 64> make_shifts(const std::array<uint64_t, 64> &masks) {
+constexpr std::array<int, 64> make_shifts(const std::array<uint64_t, 64> &masks) {
     std::array<int, 64> shifts{};
     for (int square = 0; square < 64; square++) {
         shifts[square] = 64 - std::popcount(masks[square]);
@@ -108,12 +108,12 @@ inline Tables make_tables(const std::array<uint64_t, 64> &masks, const std::arra
 }
 
 // filled from top to bottom at startup, so keep this order
-inline const std::array<uint64_t, 64> rook_mask = make_masks(slow_rook_moves);
-inline const std::array<int, 64> rook_shift = make_shifts(rook_mask);
+inline constexpr std::array<uint64_t, 64> rook_mask = make_masks(slow_rook_moves);
+inline constexpr std::array<int, 64> rook_shift = make_shifts(rook_mask);
 inline const Tables rook_table = make_tables(rook_mask, rook_magic, rook_shift, slow_rook_moves);
 
-inline const std::array<uint64_t, 64> bishop_mask = make_masks(slow_bishop_moves);
-inline const std::array<int, 64> bishop_shift = make_shifts(bishop_mask);
+inline constexpr std::array<uint64_t, 64> bishop_mask = make_masks(slow_bishop_moves);
+inline constexpr std::array<int, 64> bishop_shift = make_shifts(bishop_mask);
 inline const Tables bishop_table = make_tables(bishop_mask, bishop_magic, bishop_shift, slow_bishop_moves);
 
 inline uint64_t rook_moves(const int square, const uint64_t all_pieces) {

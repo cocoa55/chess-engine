@@ -13,7 +13,7 @@ struct Score {
     int midgame = 0;
     int endgame = 0;
 
-    void add(const Score s, const int times = 1) {
+    constexpr void add(const Score s, const int times = 1) {
         midgame += s.midgame * times;
         endgame += s.endgame * times;
     }
@@ -128,35 +128,35 @@ constexpr std::array<int, 64> king_endgame = {
 struct Side {
     uint64_t pawns, knights, bishops, rooks, queens, king;
 
-    uint64_t all() const { return pawns | knights | bishops | rooks | queens | king; }
+    constexpr uint64_t all() const { return pawns | knights | bishops | rooks | queens | king; }
 };
 
 // turn the board upside down, so Black can be scored as if it were White
-inline Side flip(const Side &s) {
+constexpr Side flip(const Side &s) {
     return {__builtin_bswap64(s.pawns), __builtin_bswap64(s.knights), __builtin_bswap64(s.bishops),
             __builtin_bswap64(s.rooks), __builtin_bswap64(s.queens),  __builtin_bswap64(s.king)};
 }
 
-inline uint64_t fill_up(uint64_t squares) {
+constexpr uint64_t fill_up(uint64_t squares) {
     squares |= squares << 8;
     squares |= squares << 16;
     return squares | squares << 32;
 }
 
-inline uint64_t fill_down(uint64_t squares) {
+constexpr uint64_t fill_down(uint64_t squares) {
     squares |= squares >> 8;
     squares |= squares >> 16;
     return squares | squares >> 32;
 }
 
 // the squares directly left and right of these
-inline uint64_t beside(const uint64_t squares) {
+constexpr uint64_t beside(const uint64_t squares) {
     constexpr uint64_t a = 0x0101010101010101;
     constexpr uint64_t h = a << 7;
     return (squares & ~h) << 1 | (squares & ~a) >> 1;
 }
 
-template <typename Function> void for_each_square(uint64_t squares, const Function function) {
+template <typename Function> constexpr void for_each_square(uint64_t squares, const Function function) {
     while (squares != 0) {
         function(std::countr_zero(squares));
         squares &= squares - 1; // clears the lowest 1

@@ -4,17 +4,16 @@
 #include <bit>
 #include <cstdint>
 #include <iostream>
-#include <random>
 
 #include "inplacevector.hpp"
 
-inline bool is_set(const uint64_t board, int square) { return board & (uint64_t{1} << square); }
+constexpr bool is_set(const uint64_t board, int square) { return board & (uint64_t{1} << square); }
 
-inline uint64_t set_bit(const uint64_t board, const int square) { return board | (uint64_t{1} << square); }
+constexpr uint64_t set_bit(const uint64_t board, const int square) { return board | (uint64_t{1} << square); }
 
-inline uint64_t clear_bit(const uint64_t board, int square) { return board & ~(uint64_t{1} << square); }
+constexpr uint64_t clear_bit(const uint64_t board, int square) { return board & ~(uint64_t{1} << square); }
 
-inline uint64_t move_piece(uint64_t board, int from, int to) {
+constexpr uint64_t move_piece(uint64_t board, int from, int to) {
     board = clear_bit(board, from);
     return set_bit(board, to);
 }
@@ -68,16 +67,24 @@ enum Piece {
     black_king
 };
 
-template <size_t Count> std::array<uint64_t, Count> make_keys(const uint64_t seed) {
-    std::mt19937_64 random(seed);
+// splitmix64: random numbers the compiler can make too, which std::mt19937_64 can't do
+constexpr uint64_t next_random(uint64_t &state) {
+    state += 0x9E3779B97F4A7C15;
+    uint64_t z = state;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+    return z ^ (z >> 31);
+}
+
+template <size_t Count> constexpr std::array<uint64_t, Count> make_keys(uint64_t seed) {
     std::array<uint64_t, Count> keys{};
     for (uint64_t &key : keys) {
-        key = random();
+        key = next_random(seed);
     }
     return keys;
 }
 
-inline std::array<std::array<uint64_t, 64>, 12> make_piece_keys() {
+constexpr std::array<std::array<uint64_t, 64>, 12> make_piece_keys() {
     std::array<std::array<uint64_t, 64>, 12> keys{};
     for (int piece = 0; piece < 12; piece++) {
         keys[piece] = make_keys<64>(piece);
@@ -85,13 +92,13 @@ inline std::array<std::array<uint64_t, 64>, 12> make_piece_keys() {
     return keys;
 }
 
-inline const std::array<std::array<uint64_t, 64>, 12> piece_keys = make_piece_keys(); // [piece][square]
-inline const std::array<uint64_t, 4> castling_keys = make_keys<4>(12);
-inline const std::array<uint64_t, 8> en_passant_keys = make_keys<8>(13); // one per column
-inline const uint64_t black_to_move_key = make_keys<1>(14)[0];
+inline constexpr std::array<std::array<uint64_t, 64>, 12> piece_keys = make_piece_keys(); // [piece][square]
+inline constexpr std::array<uint64_t, 4> castling_keys = make_keys<4>(12);
+inline constexpr std::array<uint64_t, 8> en_passant_keys = make_keys<8>(13); // one per column
+inline constexpr uint64_t black_to_move_key = make_keys<1>(14)[0];
 
 // castling needs both the king and that rook, so a rook alone doesn't count
-inline uint64_t castling_hash(const uint64_t unmoved) {
+constexpr uint64_t castling_hash(const uint64_t unmoved) {
     constexpr std::array<uint64_t, 4> king_and_rook = {0x90, 0x11, uint64_t{0x90} << 56, uint64_t{0x11} << 56};
     uint64_t hash = 0;
     for (int i = 0; i < 4; i++) {
@@ -103,7 +110,7 @@ inline uint64_t castling_hash(const uint64_t unmoved) {
 }
 
 // only counts if a pawn is standing next to the one that just jumped, ready to take it
-inline uint64_t en_passant_hash(const Board &b) {
+constexpr uint64_t en_passant_hash(const Board &b) {
     if (b.en_passant == 0) {
         return 0;
     }
@@ -118,7 +125,7 @@ inline uint64_t en_passant_hash(const Board &b) {
 }
 
 // the fingerprint from scratch, for a new board
-inline uint64_t compute_hash(const Board &b) {
+constexpr uint64_t compute_hash(const Board &b) {
     uint64_t hash = 0;
     int piece = 0;
     for (uint64_t squares : {b.white_pawns, b.white_rooks, b.white_knights, b.white_bishops, b.white_queen,
@@ -145,7 +152,7 @@ struct Move {
 
 using MoveList = InplaceVector<Move, 256>;
 
-inline Board starting_board() {
+constexpr Board starting_board() {
     Board b;
 
     b.white_pawns = 0xFF00;

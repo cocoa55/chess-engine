@@ -7,7 +7,7 @@
 #include <bit>
 #include <numeric>
 
-inline uint64_t file_mask(const int column) {
+constexpr uint64_t file_mask(const int column) {
     uint64_t mask = 0;
     for (int row{}; row < 8; row++) {
         mask = set_bit(mask, row * 8 + column);
@@ -15,11 +15,11 @@ inline uint64_t file_mask(const int column) {
     return mask;
 }
 
-inline uint64_t knight_moves(const uint64_t knights) {
-    const uint64_t a = file_mask(0);
-    const uint64_t b = file_mask(1);
-    const uint64_t g = file_mask(6);
-    const uint64_t h = file_mask(7);
+constexpr uint64_t knight_moves(const uint64_t knights) {
+    constexpr uint64_t a = file_mask(0);
+    constexpr uint64_t b = file_mask(1);
+    constexpr uint64_t g = file_mask(6);
+    constexpr uint64_t h = file_mask(7);
 
     uint64_t moves = 0;
     moves |= (knights & ~h) << 17;       // 2 up, 1 right
@@ -33,9 +33,9 @@ inline uint64_t knight_moves(const uint64_t knights) {
     return moves;
 }
 
-inline uint64_t king_moves(const uint64_t king) {
-    const uint64_t a = file_mask(0);
-    const uint64_t h = file_mask(7);
+constexpr uint64_t king_moves(const uint64_t king) {
+    constexpr uint64_t a = file_mask(0);
+    constexpr uint64_t h = file_mask(7);
 
     uint64_t moves = 0;
     moves |= king << 8;        // up
@@ -49,34 +49,34 @@ inline uint64_t king_moves(const uint64_t king) {
     return moves;
 }
 
-inline uint64_t white_pawn_step(const uint64_t pawns, const uint64_t empty) { return (pawns << 8) & empty; }
+constexpr uint64_t white_pawn_step(const uint64_t pawns, const uint64_t empty) { return (pawns << 8) & empty; }
 
-inline uint64_t white_pawn_double(const uint64_t pawns, const uint64_t empty) {
+constexpr uint64_t white_pawn_double(const uint64_t pawns, const uint64_t empty) {
     const uint64_t at_start = pawns & 0xFF00;
     const uint64_t first = white_pawn_step(at_start, empty);
     return white_pawn_step(first, empty);
 }
 
-inline uint64_t white_pawn_captures(const uint64_t pawns, const uint64_t black_pieces) {
-    const uint64_t a = file_mask(0);
-    const uint64_t h = file_mask(7);
+constexpr uint64_t white_pawn_captures(const uint64_t pawns, const uint64_t black_pieces) {
+    constexpr uint64_t a = file_mask(0);
+    constexpr uint64_t h = file_mask(7);
 
     const uint64_t right = (pawns & ~h) << 9;
     const uint64_t left = (pawns & ~a) << 7;
     return (left | right) & black_pieces;
 }
 
-inline uint64_t black_pawn_step(const uint64_t pawns, const uint64_t empty) { return (pawns >> 8) & empty; }
+constexpr uint64_t black_pawn_step(const uint64_t pawns, const uint64_t empty) { return (pawns >> 8) & empty; }
 
-inline uint64_t black_pawn_double(const uint64_t pawns, const uint64_t empty) {
+constexpr uint64_t black_pawn_double(const uint64_t pawns, const uint64_t empty) {
     const uint64_t at_start = pawns & (uint64_t{0xFF00} << 40); // rank 7
     const uint64_t first = black_pawn_step(at_start, empty);
     return black_pawn_step(first, empty);
 }
 
-inline uint64_t black_pawn_captures(const uint64_t pawns, const uint64_t white_pieces) {
-    const uint64_t a = file_mask(0);
-    const uint64_t h = file_mask(7);
+constexpr uint64_t black_pawn_captures(const uint64_t pawns, const uint64_t white_pieces) {
+    constexpr uint64_t a = file_mask(0);
+    constexpr uint64_t h = file_mask(7);
 
     const uint64_t right = (pawns & ~h) >> 7;
     const uint64_t left = (pawns & ~a) >> 9;
@@ -171,24 +171,24 @@ inline void make_move(Board &b, const Move m) {
     b.hash = hash ^ black_to_move_key ^ en_passant_hash(b);
 }
 
-inline std::array<uint64_t, 64> make_rook_lines() {
+constexpr std::array<uint64_t, 64> make_rook_lines() {
     std::array<uint64_t, 64> lines{};
     for (int square = 0; square < 64; square++) {
-        lines[square] = rook_moves(square, 0); // 0 = empty board
+        lines[square] = slow_rook_moves(square, 0); // 0 = empty board
     }
     return lines;
 }
 
-inline std::array<uint64_t, 64> make_bishop_lines() {
+constexpr std::array<uint64_t, 64> make_bishop_lines() {
     std::array<uint64_t, 64> lines{};
     for (int square = 0; square < 64; square++) {
-        lines[square] = bishop_moves(square, 0);
+        lines[square] = slow_bishop_moves(square, 0);
     }
     return lines;
 }
 
-inline const std::array<uint64_t, 64> rook_lines = make_rook_lines();
-inline const std::array<uint64_t, 64> bishop_lines = make_bishop_lines();
+inline constexpr std::array<uint64_t, 64> rook_lines = make_rook_lines();
+inline constexpr std::array<uint64_t, 64> bishop_lines = make_bishop_lines();
 
 inline bool king_attacked(const Board &b, const bool white) {
     const uint64_t all_pieces = b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen |

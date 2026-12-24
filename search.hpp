@@ -13,7 +13,7 @@ inline uint64_t positions_searched = 0; // for ./chess bench
 constexpr int infinity = 1'000'000; // beyond any real score
 constexpr int mate = 900'000;       // mate - ply when White mates, -mate + ply when Black does
 
-inline bool is_capture(const Board &b, const Move m) {
+constexpr bool is_capture(const Board &b, const Move m) {
     const uint64_t white_pieces =
         b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
     const uint64_t black_pieces =
@@ -23,7 +23,7 @@ inline bool is_capture(const Board &b, const Move m) {
 }
 
 // only for sorting captures: pawn 1, knight 2, bishop 3, rook 4, queen 5, king 6
-inline int piece_rank(const Board &b, const int square) {
+constexpr int piece_rank(const Board &b, const int square) {
     return 1 * is_set(b.white_pawns | b.black_pawns, square) +
            2 * is_set(b.white_knights | b.black_knights, square) +
            3 * is_set(b.white_bishops | b.black_bishops, square) +
