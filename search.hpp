@@ -271,6 +271,22 @@ inline int search_move(const Board &next, const int depth, Worker &me, const int
     return search(next, depth - 1, me, alpha, beta, ply);
 }
 
+// the same board, but it's the other side's turn
+inline Board pass(const Board &b) {
+    Board next = b;
+    next.hash ^= en_passant_hash(b) ^ black_to_move_key;
+    next.en_passant = 0;
+    next.white_to_move = !b.white_to_move;
+    next.quiet_moves = 0; // a pass isn't a real move, so don't look for repeats across it
+    return next;
+}
+
+// with only pawns left, having to move can be what loses, so passing would be too good
+inline bool only_pawns(const Board &b) {
+    return b.white_to_move ? !(b.white_rooks | b.white_knights | b.white_bishops | b.white_queen)
+                           : !(b.black_rooks | b.black_knights | b.black_bishops | b.black_queen);
+}
+
 // the score of this board if both sides play their best for `depth` moves
 // ply = how many moves this is past the position on the real board
 inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, int ply) {
@@ -303,6 +319,19 @@ inline int search(const Board &b, int depth, Worker &me, int alpha, int beta, in
     int tried = 0;
     const bool in_check = king_attacked(b, b.white_to_move);
     me.history.push_back(b.hash);
+
+    // if we could even pass and still be too far ahead, the other side won't let us get here
+    if (depth >= 3 && beta - alpha == 1 && !in_check && !only_pawns(b)) {
+        const auto too_good = [&](const int score) { return b.white_to_move ? score >= beta : score <= alpha; };
+        if (too_good(evaluate(b))) {
+            const int score = search(pass(b), depth - 3 - depth / 4, me, alpha, beta, ply + 1);
+            if (me.stopped || too_good(score)) {
+                me.history.pop_back();
+                return b.white_to_move ? beta : alpha;
+            }
+        }
+    }
+
     const MoveList moves = put_first(sorted_moves(b, me.quiet_memory, ply), try_first);
     InplaceVector<Skipped, 256> later;
     for (size_t i = 0; i < moves.size() + later.size(); i++) {
