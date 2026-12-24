@@ -1,8 +1,11 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <limits>
+#include <thread>
 #include <vector>
 
 #include "board.hpp"
@@ -18,6 +21,8 @@ inline HashTable table(table_entries);
 
 using Clock = std::chrono::steady_clock;
 
+inline std::atomic<bool> stop_search = false; // one flag that every thread looks at
+
 // what each searching thread keeps to itself
 struct Worker {
     std::vector<uint64_t> history; // the hash of every position before this one: the real game, then the moves tried
@@ -26,11 +31,13 @@ struct Worker {
     uint64_t next_check = 0;
     bool stopped = false;
 
+    static constexpr uint64_t never = std::numeric_limits<uint64_t>::max();
+
     // asking the clock takes a moment, so only do it every 1000 positions
     bool should_stop() {
         if (positions >= next_check) {
             next_check = positions + 1000;
-            stopped = Clock::now() >= deadline;
+            stopped = stop_search.load(std::memory_order_relaxed) || Clock::now() >= deadline;
         }
         return stopped;
     }
@@ -275,14 +282,35 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
     return chosen;
 }
 
-// look 1 move ahead, then 2, then 3... until the time or the depth runs out
-inline Move think(const Board &b, const int max_depth, const std::chrono::milliseconds time,
-                  const std::vector<uint64_t> &history) {
-    const Clock::time_point start = Clock::now();
-    Worker me{.history = history}; // no limit yet: depth 1 always finishes, so there's always a move to play
+struct Thought {
+    Move move;
+    uint64_t positions; // all threads together
+};
 
-    Move chosen = best_move(b, 1, me);
-    me.deadline = start + time;
+// look 1 move ahead, then 2, then 3... until the time or the depth runs out
+inline Thought think(const Board &b, const int max_depth, const std::chrono::milliseconds time,
+                     const std::vector<uint64_t> &history, const int threads) {
+    const Clock::time_point start = Clock::now();
+    stop_search = false;
+
+    Worker me{.history = history, .deadline = start + time, .next_check = Worker::never};
+    Move chosen = best_move(b, 1, me); // this one always finishes, so there's always a move to play
+    me.next_check = 0;
+
+    // the helpers do the same search, and everything they find goes into the shared table
+    std::atomic<uint64_t> helper_positions = 0;
+    std::vector<std::thread> helpers;
+    for (int i = 1; i < threads; i++) {
+        helpers.emplace_back([&, first = chosen] {
+            Worker helper{.history = history};
+            Move best = first;
+            for (int depth = 2; depth <= max_depth && !helper.stopped; depth++) {
+                best = best_move(b, depth, helper, best);
+            }
+            helper_positions += helper.positions;
+        });
+    }
+
     for (int depth = 2; depth <= max_depth; depth++) {
         if (Clock::now() - start > time / 2) {
             break; // the next depth takes longer than all of these together, so it probably won't finish
@@ -293,5 +321,10 @@ inline Move think(const Board &b, const int max_depth, const std::chrono::millis
         }
         chosen = m;
     }
-    return chosen;
+
+    stop_search = true;
+    for (std::thread &helper : helpers) {
+        helper.join(); // wait for it to finish
+    }
+    return {.move = chosen, .positions = me.positions + helper_positions};
 }

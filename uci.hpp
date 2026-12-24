@@ -117,7 +117,7 @@ inline Board read_position(std::istringstream &in, std::vector<uint64_t> &histor
 }
 
 // "go wtime 60000 btime 60000 winc 1000 binc 1000", "go movetime 500" or "go depth 6"
-inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_t> &history) {
+inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_t> &history, const int threads) {
     int time_left = 0;
     int bonus = 0; // added to the clock after every move
     int moves_to_go = 30;
@@ -144,15 +144,16 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
     } else if (time_left != 0) {
         time = std::min(time_left / std::max(moves_to_go, 1) + bonus * 3 / 4, time_left / 2 - spare_time);
     } else if (depth > 0) {
-        return think(b, std::min(depth, max_depth), std::chrono::hours(24), history);
+        return think(b, std::min(depth, max_depth), std::chrono::hours(24), history, threads).move;
     }
     return think(b, depth > 0 ? std::min(depth, max_depth) : max_depth,
-                 std::chrono::milliseconds(std::max(time, 1)), history);
+                 std::chrono::milliseconds(std::max(time, 1)), history, threads).move;
 }
 
 inline void uci_loop() {
     Board b = starting_board();
     std::vector<uint64_t> history;
+    int threads = 1;
     std::string line;
     while (std::getline(std::cin, line)) {
         std::istringstream in(line);
@@ -162,6 +163,7 @@ inline void uci_loop() {
         if (command == "uci") {
             std::cout << "id name chess-engine\n";
             std::cout << "id author robbie\n";
+            std::cout << "option name Threads type spin default 1 min 1 max 256\n";
             std::cout << "uciok" << std::endl;
         } else if (command == "isready") {
             std::cout << "readyok" << std::endl;
@@ -169,10 +171,17 @@ inline void uci_loop() {
             b = starting_board();
             history.clear();
             table.clear();
+        } else if (command == "setoption") { // "setoption name Threads value 4"
+            std::string word, name;
+            int value = 1;
+            in >> word >> name >> word >> value;
+            if (name == "Threads") {
+                threads = std::clamp(value, 1, 256);
+            }
         } else if (command == "position") {
             b = read_position(in, history);
         } else if (command == "go") {
-            const Move m = go(in, b, history);
+            const Move m = go(in, b, history, threads);
             const bool no_moves = m.from() == m.to(); // checkmate or stalemate
             std::cout << "bestmove " << (no_moves ? "0000" : move_name(m)) << std::endl;
         } else if (command == "quit") {

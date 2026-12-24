@@ -53,6 +53,8 @@ int main(const int argc, char **argv) {
         run_tests();
     } else if (argc > 1 && std::string(argv[1]) == "bench") {
         run_bench();
+    } else if (argc > 1 && std::string(argv[1]) == "threads") {
+        run_threads_bench();
     } else if (argc > 1 && std::string(argv[1]) == "magics") {
         print_magics();
     } else {
