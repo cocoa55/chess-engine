@@ -7,6 +7,7 @@
 #include "uci.hpp"
 #include <iostream>
 #include <string>
+#include <vector>
 
 // ./chess test runs this
 void run_tests() {
@@ -42,7 +43,8 @@ void run_tests() {
 
     std::cout << total << '\n';
     std::cout << perft(start, 5) << '\n';
-    std::cout << search(start, 4) << '\n';
+    std::vector<uint64_t> history;
+    std::cout << search(start, 4, history) << '\n';
     const Move best = best_move(start, 4);
     std::cout << best.from << " to " << best.to << '\n';
 }

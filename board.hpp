@@ -45,6 +45,7 @@ struct Board {
     uint64_t black_king = 0;
 
     bool white_to_move = true;
+    int quiet_moves = 0;     // moves in a row without a capture or a pawn move
     uint64_t en_passant = 0; // the square a pawn just jumped over, 0 if none
     uint64_t unmoved = 0;    // kings and rooks that haven't moved yet, for castling
 

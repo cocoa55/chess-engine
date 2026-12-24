@@ -94,6 +94,7 @@ inline void make_move(Board &b, const Move m) {
 
     uint64_t hash = b.hash ^ en_passant_hash(b); // take the old en passant square out
 
+    bool captured = false;
     int piece = 0;
     for (uint64_t *pieces :
          {&b.white_pawns, &b.white_rooks, &b.white_knights, &b.white_bishops, &b.white_queen, &b.white_king,
@@ -101,6 +102,7 @@ inline void make_move(Board &b, const Move m) {
         if (is_set(*pieces, m.to)) {
             *pieces = clear_bit(*pieces, m.to); // captured
             hash ^= piece_keys[piece][m.to];
+            captured = true;
         }
         if (is_set(*pieces, m.from)) {
             *pieces = move_piece(*pieces, m.from, m.to); // moved
@@ -164,6 +166,7 @@ inline void make_move(Board &b, const Move m) {
         b.unmoved = unmoved;
     }
 
+    b.quiet_moves = is_pawn || captured ? 0 : b.quiet_moves + 1;
     b.white_to_move = !b.white_to_move;
     b.hash = hash ^ black_to_move_key ^ en_passant_hash(b);
 }

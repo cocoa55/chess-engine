@@ -1,0 +1,8 @@
+//
+// Created by Robbie Acosta on 2026-12-23.
+//
+
+#ifndef CHESS_ENGINE_HASHTABLE_HPP
+#define CHESS_ENGINE_HASHTABLE_HPP
+
+#endif // CHESS_ENGINE_HASHTABLE_HPP

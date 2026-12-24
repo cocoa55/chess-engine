@@ -4,6 +4,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "board.hpp"
 #include "moves.hpp"
@@ -32,9 +33,9 @@ inline std::string move_name(const Move m) {
 inline Board board_from_fen(const std::string &fen) {
     std::istringstream in(fen);
     std::string pieces, turn, castling, en_passant;
-    in >> pieces >> turn >> castling >> en_passant;
-
     Board b;
+    in >> pieces >> turn >> castling >> en_passant >> b.quiet_moves; // 0 if the FEN stops early
+
     int row = 7;
     int column = 0;
     for (const char c : pieces) {
@@ -80,7 +81,9 @@ inline Board board_from_fen(const std::string &fen) {
 }
 
 // "position startpos moves e2e4 e7e5" or "position fen <fen> moves ..."
-inline Board read_position(std::istringstream &in) {
+// history gets the hash of every position before the last one
+inline Board read_position(std::istringstream &in, std::vector<uint64_t> &history) {
+    history.clear();
     std::string word;
     in >> word;
 
@@ -98,6 +101,7 @@ inline Board read_position(std::istringstream &in) {
     while (in >> word) { // play every move so far
         for (const Move m : generate_moves(b)) {
             if (move_name(m) == word) {
+                history.push_back(b.hash);
                 make_move(b, m);
                 break;
             }
@@ -108,6 +112,7 @@ inline Board read_position(std::istringstream &in) {
 
 inline void uci_loop() {
     Board b = starting_board();
+    std::vector<uint64_t> history;
     std::string line;
     while (std::getline(std::cin, line)) {
         std::istringstream in(line);
@@ -122,10 +127,11 @@ inline void uci_loop() {
             std::cout << "readyok" << std::endl;
         } else if (command == "ucinewgame") {
             b = starting_board();
+            history.clear();
         } else if (command == "position") {
-            b = read_position(in);
+            b = read_position(in, history);
         } else if (command == "go") {
-            const Move m = best_move(b, search_depth);
+            const Move m = best_move(b, search_depth, history);
             const bool no_moves = m.from == m.to; // checkmate or stalemate
             std::cout << "bestmove " << (no_moves ? "0000" : move_name(m)) << std::endl;
         } else if (command == "quit") {
