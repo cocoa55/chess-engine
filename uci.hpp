@@ -5,6 +5,7 @@
 #include <chrono>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -89,6 +90,17 @@ inline Board board_from_fen(const std::string &fen) {
     return b;
 }
 
+inline bool is_legal(const Board &b, const Move wanted) {
+    for (const Move m : generate_moves(b)) {
+        if (m == wanted) {
+            Board next = b;
+            make_move(next, m);
+            return !king_attacked(next, b.white_to_move);
+        }
+    }
+    return false;
+}
+
 // "position startpos moves e2e4 e7e5" or "position fen <fen> moves ..."
 // history gets the hash of every position before the last one
 inline Board read_position(std::istringstream &in, std::vector<uint64_t> &history) {
@@ -109,7 +121,7 @@ inline Board read_position(std::istringstream &in, std::vector<uint64_t> &histor
 
     while (in >> word) { // play every move so far
         for (const Move m : generate_moves(b)) {
-            if (move_name(m) == word) {
+            if (move_name(m) == word && is_legal(b, m)) {
                 history.push_back(b.hash);
                 make_move(b, m);
                 break;
@@ -121,7 +133,7 @@ inline Board read_position(std::istringstream &in, std::vector<uint64_t> &histor
 
 // "go wtime 60000 btime 60000 winc 1000 binc 1000", "go movetime 500" or "go depth 6"
 inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_t> &history, const int threads) {
-    int time_left = 0;
+    std::optional<int> time_left; // can be 0 or less when the app is slow to pass our move on
     int bonus = 0; // added to the clock after every move
     int moves_to_go = 30;
     int move_time = 0;
@@ -129,7 +141,7 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
     std::string word;
     while (in >> word) {
         if (word == (b.white_to_move ? "wtime" : "btime")) {
-            in >> time_left;
+            in >> time_left.emplace();
         } else if (word == (b.white_to_move ? "winc" : "binc")) {
             in >> bonus;
         } else if (word == "movestogo") {
@@ -146,8 +158,8 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
     int time = default_time;
     if (move_time > 0) {
         time = move_time - spare_time;
-    } else if (time_left != 0) {
-        time = std::min(time_left / std::max(moves_to_go, 1) + bonus * 3 / 4, time_left / 2 - spare_time);
+    } else if (time_left) {
+        time = std::min(*time_left / std::max(moves_to_go, 1) + bonus * 3 / 4, *time_left / 2 - spare_time);
     } else if (depth > 0) {
         return think(b, std::min(depth, max_depth), std::chrono::hours(24), history, threads).move;
     }
