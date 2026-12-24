@@ -39,6 +39,32 @@ using Clock = std::chrono::steady_clock;
 
 inline std::atomic<bool> stop_search = false; // one flag that every thread looks at. Clear it before think()
 
+// quiet moves that were good enough to stop a search early, since they're often good in similar positions too
+struct QuietMemory {
+    std::array<std::array<Move, 2>, 128> killers{};               // [ply], the last two that worked there
+    std::array<std::array<std::array<int, 64>, 64>, 2> history{}; // [white][from][to], how often it worked anywhere
+
+    void remember(const Board &b, const Move m, const int depth, const int ply) {
+        if (m != killers[ply][0]) {
+            killers[ply][1] = killers[ply][0];
+            killers[ply][0] = m;
+        }
+        int &value = history[b.white_to_move][m.from()][m.to()];
+        const int bonus = std::min(depth * depth, 400); // deeper cutoffs save more work
+        value += bonus - value * bonus / 16384;         // stays below 16384
+    }
+
+    int score(const Board &b, const Move m, const int ply) const {
+        if (m == killers[ply][0]) {
+            return 20001;
+        }
+        if (m == killers[ply][1]) {
+            return 20000;
+        }
+        return history[b.white_to_move][m.from()][m.to()];
+    }
+};
+
 // what each searching thread keeps to itself
 struct Worker {
     std::vector<uint64_t> history; // the hash of every position before this one: the real game, then the moves tried
@@ -46,6 +72,7 @@ struct Worker {
     Clock::time_point deadline = Clock::time_point::max(); // no limit unless think() sets one
     uint64_t next_check = 0;
     bool stopped = false;
+    QuietMemory quiet_memory{};
 
     static constexpr uint64_t never = std::numeric_limits<uint64_t>::max();
 
@@ -103,13 +130,30 @@ inline MoveList sorted_captures(const Board &b) {
     return captures;
 }
 
-// the captures, then everything else
-inline MoveList sorted_moves(const Board &b) {
-    MoveList sorted = sorted_captures(b);
+// the captures, then the quiet moves, the ones that worked before first
+inline MoveList sorted_moves(const Board &b, const QuietMemory &quiet_memory, const int ply) {
+    Move quiet[256];
+    int scores[256];
+    int count = 0;
     for (const Move m : generate_moves(b)) {
-        if (!is_capture(b, m)) {
-            sorted.push_back(m);
+        if (is_capture(b, m)) {
+            continue;
         }
+        const int score = quiet_memory.score(b, m, ply);
+        int i = count;
+        while (i > 0 && scores[i - 1] < score) {
+            quiet[i] = quiet[i - 1];
+            scores[i] = scores[i - 1];
+            i--;
+        }
+        quiet[i] = m;
+        scores[i] = score;
+        count++;
+    }
+
+    MoveList sorted = sorted_captures(b);
+    for (int i = 0; i < count; i++) {
+        sorted.push_back(quiet[i]);
     }
     return sorted;
 }
@@ -219,7 +263,7 @@ inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, 
     Move best_reply{};
     bool has_move = false;
     me.history.push_back(b.hash);
-    const MoveList moves = put_first(sorted_moves(b), try_first);
+    const MoveList moves = put_first(sorted_moves(b, me.quiet_memory, ply), try_first);
     InplaceVector<uint8_t, 256> later; // moves that another thread was already on
     for (size_t i = 0; i < moves.size() + later.size(); i++) {
         const bool second_time = i >= moves.size();
@@ -257,6 +301,9 @@ inline int search(const Board &b, int depth, Worker &me, int alpha = -infinity, 
             beta = std::min(beta, best);
         }
         if (alpha >= beta) {
+            if (!is_capture(b, m)) {
+                me.quiet_memory.remember(b, m, depth, ply);
+            }
             break;
         }
     }
@@ -290,7 +337,7 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
     Move chosen{};
     bool has_move = false;
     me.history.push_back(b.hash);
-    const MoveList moves = put_first(sorted_moves(b), try_first);
+    const MoveList moves = put_first(sorted_moves(b, me.quiet_memory, 0), try_first);
     InplaceVector<uint8_t, 256> later;
     for (size_t i = 0; i < moves.size() + later.size(); i++) {
         const bool second_time = i >= moves.size();
