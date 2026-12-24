@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
+#include <bit>
 #include <cstdint>
 #include <iostream>
+#include <random>
 
 #include "inplacevector.hpp"
 
@@ -44,7 +47,94 @@ struct Board {
     bool white_to_move = true;
     uint64_t en_passant = 0; // the square a pawn just jumped over, 0 if none
     uint64_t unmoved = 0;    // kings and rooks that haven't moved yet, for castling
+
+    uint64_t hash = 0; // the fingerprint, kept up to date by make_move
 };
+
+// the same order as in Board
+enum Piece {
+    white_pawn,
+    white_rook,
+    white_knight,
+    white_bishop,
+    white_queen,
+    white_king,
+    black_pawn,
+    black_rook,
+    black_knight,
+    black_bishop,
+    black_queen,
+    black_king
+};
+
+template <size_t Count> std::array<uint64_t, Count> make_keys(const uint64_t seed) {
+    std::mt19937_64 random(seed);
+    std::array<uint64_t, Count> keys{};
+    for (uint64_t &key : keys) {
+        key = random();
+    }
+    return keys;
+}
+
+inline std::array<std::array<uint64_t, 64>, 12> make_piece_keys() {
+    std::array<std::array<uint64_t, 64>, 12> keys{};
+    for (int piece = 0; piece < 12; piece++) {
+        keys[piece] = make_keys<64>(piece);
+    }
+    return keys;
+}
+
+inline const std::array<std::array<uint64_t, 64>, 12> piece_keys = make_piece_keys(); // [piece][square]
+inline const std::array<uint64_t, 4> castling_keys = make_keys<4>(12);
+inline const std::array<uint64_t, 8> en_passant_keys = make_keys<8>(13); // one per column
+inline const uint64_t black_to_move_key = make_keys<1>(14)[0];
+
+// castling needs both the king and that rook, so a rook alone doesn't count
+inline uint64_t castling_hash(const uint64_t unmoved) {
+    constexpr std::array<uint64_t, 4> king_and_rook = {0x90, 0x11, uint64_t{0x90} << 56, uint64_t{0x11} << 56};
+    uint64_t hash = 0;
+    for (int i = 0; i < 4; i++) {
+        if ((unmoved & king_and_rook[i]) == king_and_rook[i]) {
+            hash ^= castling_keys[i];
+        }
+    }
+    return hash;
+}
+
+// only counts if a pawn is standing next to the one that just jumped, ready to take it
+inline uint64_t en_passant_hash(const Board &b) {
+    if (b.en_passant == 0) {
+        return 0;
+    }
+    const uint64_t jumper = b.white_to_move ? b.en_passant >> 8 : b.en_passant << 8;
+    const uint64_t left = (jumper & ~uint64_t{0x0101010101010101}) >> 1;
+    const uint64_t right = (jumper & ~uint64_t{0x8080808080808080}) << 1;
+    const uint64_t pawns = b.white_to_move ? b.white_pawns : b.black_pawns;
+    if ((pawns & (left | right)) == 0) {
+        return 0;
+    }
+    return en_passant_keys[std::countr_zero(b.en_passant) % 8];
+}
+
+// the fingerprint from scratch, for a new board
+inline uint64_t compute_hash(const Board &b) {
+    uint64_t hash = 0;
+    int piece = 0;
+    for (uint64_t squares : {b.white_pawns, b.white_rooks, b.white_knights, b.white_bishops, b.white_queen,
+                             b.white_king, b.black_pawns, b.black_rooks, b.black_knights, b.black_bishops,
+                             b.black_queen, b.black_king}) {
+        while (squares != 0) {
+            const int square = std::countr_zero(squares);
+            hash ^= piece_keys[piece][square];
+            squares = clear_bit(squares, square);
+        }
+        piece++;
+    }
+    if (!b.white_to_move) {
+        hash ^= black_to_move_key;
+    }
+    return hash ^ castling_hash(b.unmoved) ^ en_passant_hash(b);
+}
 
 struct Move {
     int from;
@@ -79,6 +169,7 @@ inline Board starting_board() {
     b.black_king = b.white_king << 56;
 
     b.unmoved = b.white_king | b.white_rooks | b.black_king | b.black_rooks;
+    b.hash = compute_hash(b);
 
     return b;
 }

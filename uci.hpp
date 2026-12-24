@@ -75,6 +75,7 @@ inline Board board_from_fen(const std::string &fen) {
     if (en_passant.size() == 2) { // "e3", or "-" for none
         b.en_passant = set_bit(0, (en_passant[1] - '1') * 8 + (en_passant[0] - 'a'));
     }
+    b.hash = compute_hash(b);
     return b;
 }
 
