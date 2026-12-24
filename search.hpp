@@ -6,12 +6,16 @@
 
 #include "board.hpp"
 #include "evaluate.hpp"
+#include "hashtable.hpp"
 #include "moves.hpp"
 
 inline uint64_t positions_searched = 0; // for ./chess bench
 
 constexpr int infinity = 1'000'000; // beyond any real score
 constexpr int mate = 900'000;       // mate - ply when White mates, -mate + ply when Black does
+
+constexpr size_t table_entries = 1 << 20; // 16 MB, has to be a power of two
+inline HashTable table(table_entries);
 
 constexpr bool is_capture(const Board &b, const Move m) {
     const uint64_t white_pieces =
@@ -67,6 +71,33 @@ inline MoveList sorted_moves(const Board &b) {
     }
     return sorted;
 }
+
+// the same moves, but with this one first if it's in the list
+inline MoveList put_first(const MoveList &moves, const int packed) {
+    MoveList sorted;
+    for (const Move m : moves) {
+        if (pack_move(m) == packed) {
+            sorted.push_back(m);
+        }
+    }
+    for (const Move m : moves) {
+        if (pack_move(m) != packed) {
+            sorted.push_back(m);
+        }
+    }
+    return sorted;
+}
+
+// a mate score counts moves from the real board, but the same position can come up at another ply,
+// so the table counts from the position itself
+inline int score_to_table(const int score, const int ply) {
+    if (score > mate - 1000) {
+        return score + ply;
+    }
+    return score < -mate + 1000 ? score - ply : score;
+}
+
+inline int score_from_table(const int score, const int ply) { return score_to_table(score, -ply); }
 
 // finish the trades: only captures, until nobody wants to take any more
 inline int search_captures(const Board &b, int alpha, int beta) {
@@ -126,11 +157,25 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
     if (depth == 0) {
         return search_captures(b, alpha, beta);
     }
+
+    const Entry *known = table.find(b.hash);
+    if (known != nullptr && known->depth >= depth) {
+        const int score = score_from_table(known->score, ply);
+        if (known->bound == Bound::exact || (known->bound == Bound::at_least && score >= beta) ||
+            (known->bound == Bound::at_most && score <= alpha)) {
+            return score;
+        }
+    }
+    const int try_first = known != nullptr ? known->move : 0; // 0 is a1 to a1, never a real move
+
+    const int alpha_before = alpha;
+    const int beta_before = beta;
     positions_searched++;
     int best = b.white_to_move ? -infinity : infinity; // worse than any real score
+    Move best_reply{};
     bool has_move = false;
     history.push_back(b.hash);
-    for (const Move m : sorted_moves(b)) {
+    for (const Move m : put_first(sorted_moves(b), try_first)) {
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {
@@ -138,6 +183,9 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
         }
         has_move = true; // this move is legal
         const int score = search(next, depth - 1, history, alpha, beta, ply + 1);
+        if (b.white_to_move ? score > best : score < best) {
+            best_reply = m;
+        }
         if (b.white_to_move) {
             best = std::max(best, score);
             alpha = std::max(alpha, best);
@@ -156,6 +204,18 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
         }
         return b.white_to_move ? -mate + ply : mate - ply; // checkmate, the sooner the better
     }
+
+    Entry entry;
+    entry.fingerprint = b.hash;
+    entry.score = score_to_table(best, ply);
+    entry.move = pack_move(best_reply);
+    entry.depth = depth;
+    if (best >= beta_before) {
+        entry.bound = Bound::at_least; // we stopped early, so it could be even higher
+    } else if (best <= alpha_before) {
+        entry.bound = Bound::at_most;
+    }
+    table.store(entry);
     return best;
 }
 
