@@ -6,7 +6,6 @@
 #include <bit>
 #include <cstdlib>
 #include <numeric>
-#include <vector>
 
 inline uint64_t file_mask(const int column) {
     uint64_t mask = 0;
@@ -171,8 +170,6 @@ inline void make_move(Board &b, const Move m) {
     b.white_to_move = !b.white_to_move;
 }
 
-// rook_lines[square] is every square on the same row and column.
-// Sliding is slow, so we do it once per square when the program starts, then just look it up.
 inline std::array<uint64_t, 64> make_rook_lines() {
     std::array<uint64_t, 64> lines{};
     for (int square = 0; square < 64; square++) {
@@ -181,7 +178,6 @@ inline std::array<uint64_t, 64> make_rook_lines() {
     return lines;
 }
 
-// bishop_lines[square] is the same for the diagonals.
 inline std::array<uint64_t, 64> make_bishop_lines() {
     std::array<uint64_t, 64> lines{};
     for (int square = 0; square < 64; square++) {
@@ -193,7 +189,6 @@ inline std::array<uint64_t, 64> make_bishop_lines() {
 inline const std::array<uint64_t, 64> rook_lines = make_rook_lines();
 inline const std::array<uint64_t, 64> bishop_lines = make_bishop_lines();
 
-// true = check White's king, false = check Black's.
 inline bool king_attacked(const Board &b, const bool white) {
     const uint64_t all_pieces = b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen |
                                 b.white_king | b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops |
@@ -208,11 +203,9 @@ inline bool king_attacked(const Board &b, const bool white) {
     const uint64_t enemy_queen = white ? b.black_queen : b.white_queen;
     const uint64_t enemy_king = white ? b.black_king : b.white_king;
 
-    // pawns capture in different directions, so each colour has its own function
     const uint64_t pawn_hits =
         white ? black_pawn_captures(b.black_pawns, king) : white_pawn_captures(b.white_pawns, king);
 
-    // only slide if an enemy piece is on the king's lines at all
     return pawn_hits != 0                                // pawns
            || (knight_moves(enemy_knights) & king) != 0  // knights
            || (king_moves(enemy_king) & king) != 0       // king
@@ -222,8 +215,7 @@ inline bool king_attacked(const Board &b, const bool white) {
                (bishop_moves(king_square, all_pieces) & (enemy_bishops | enemy_queen)) != 0);
 }
 
-// One loop per piece type, so it never asks which piece it's holding.
-inline std::vector<Move> generate_moves(const Board &b) {
+inline MoveList generate_moves(const Board &b) {
     const uint64_t white_pieces =
         b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
     const uint64_t black_pieces =
@@ -232,7 +224,7 @@ inline std::vector<Move> generate_moves(const Board &b) {
     const bool white = b.white_to_move;
     const uint64_t own_pieces = white ? white_pieces : black_pieces;
 
-    std::vector<Move> moves;
+    MoveList moves;
     const auto add_moves = [&](const int from, uint64_t squares) {
         squares &= ~own_pieces;
         while (squares != 0) {
@@ -301,8 +293,6 @@ inline std::vector<Move> generate_moves(const Board &b) {
         kings = clear_bit(kings, from);
     }
 
-    // castling: the king and rook haven't moved, the squares between them are empty,
-    // and the king isn't attacked where he is or on the square he crosses
     const int home = white ? 4 : 60;
     const auto safe = [&](const int square) {
         Board moved = b;

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <iostream>
 
+#include "inplacevector.hpp"
+
 inline bool is_set(const uint64_t board, int square) { return board & (uint64_t{1} << square); }
 
 inline uint64_t set_bit(const uint64_t board, const int square) { return board | (uint64_t{1} << square); }
@@ -49,6 +51,8 @@ struct Move {
     int to;
     char promotion = 0; // 'q', 'r', 'b' or 'n', 0 if none
 };
+
+using MoveList = InplaceVector<Move, 256>;
 
 inline Board starting_board() {
     Board b;
