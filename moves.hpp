@@ -229,7 +229,7 @@ inline MoveList generate_moves(const Board &b) {
         squares &= ~own_pieces;
         while (squares != 0) {
             const int to = std::countr_zero(squares);
-            moves.push_back({.from = from, .to = to});
+            moves.push_back({.from = from, .to = to, .promotion = 0});
             squares = clear_bit(squares, to);
         }
     };
@@ -303,10 +303,10 @@ inline MoveList generate_moves(const Board &b) {
         const uint64_t right = set_bit(0, home + 1) | set_bit(0, home + 2);
         const uint64_t left = set_bit(0, home - 1) | set_bit(0, home - 2) | set_bit(0, home - 3);
         if (is_set(b.unmoved, home + 3) && (all_pieces & right) == 0 && safe(home) && safe(home + 1)) {
-            moves.push_back({.from = home, .to = home + 2});
+            moves.push_back({.from = home, .to = home + 2, .promotion = 0});
         }
         if (is_set(b.unmoved, home - 4) && (all_pieces & left) == 0 && safe(home) && safe(home - 1)) {
-            moves.push_back({.from = home, .to = home - 2});
+            moves.push_back({.from = home, .to = home - 2, .promotion = 0});
         }
     }
     return moves;

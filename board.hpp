@@ -49,7 +49,7 @@ struct Board {
 struct Move {
     int from;
     int to;
-    char promotion = 0; // 'q', 'r', 'b' or 'n', 0 if none
+    char promotion;
 };
 
 using MoveList = InplaceVector<Move, 256>;
