@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <thread>
 #include <vector>
@@ -72,7 +73,12 @@ struct Worker {
     Clock::time_point deadline = Clock::time_point::max(); // no limit unless think() sets one
     uint64_t next_check = 0;
     bool stopped = false;
+    int score = 0; // of the last move that best_move() chose
     QuietMemory quiet_memory{};
+
+    // helpers add their positions here as they go, so that think() can report them
+    std::atomic<uint64_t> *shared_positions = nullptr;
+    uint64_t shared = 0; // how many of ours are in there already
 
     static constexpr uint64_t never = std::numeric_limits<uint64_t>::max();
 
@@ -81,8 +87,16 @@ struct Worker {
         if (positions >= next_check) {
             next_check = positions + 1000;
             stopped = stop_search.load(std::memory_order_relaxed) || Clock::now() >= deadline;
+            share_positions();
         }
         return stopped;
+    }
+
+    void share_positions() {
+        if (shared_positions != nullptr) {
+            shared_positions->fetch_add(positions - shared, std::memory_order_relaxed);
+            shared = positions;
+        }
     }
 };
 
@@ -441,6 +455,7 @@ inline Move best_move(const Board &b, int depth, Worker &me, const Move try_firs
         }
     }
     me.history.pop_back();
+    me.score = best;
     return chosen;
 }
 
@@ -448,29 +463,41 @@ constexpr std::chrono::milliseconds forever = std::chrono::hours(24 * 365);
 
 struct Thought {
     Move move;
+    int score; // above 0 = White is ahead
+    int depth;
     uint64_t positions; // all threads together
+    std::chrono::milliseconds time;
 };
 
-// look 1 move ahead, then 2, then 3... until the time or the depth runs out
+// look 1 move ahead, then 2, then 3... until the time or the depth runs out, and report after each one
 inline Thought think(const Board &b, const int max_depth, const std::chrono::milliseconds time,
-                     const std::vector<uint64_t> &history, const int threads) {
+                     const std::vector<uint64_t> &history, const int threads,
+                     const std::function<void(const Thought &)> &report = {}) {
     const Clock::time_point start = Clock::now();
 
+    std::atomic<uint64_t> helper_positions = 0;
     Worker me{.history = history, .deadline = start + time, .next_check = Worker::never};
-    Move chosen = best_move(b, 1, me); // this one always finishes, so there's always a move to play
+    Thought thought{};
+    const auto finished = [&](const Move m, const int depth) {
+        const auto so_far = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start);
+        thought = {.move = m, .score = me.score, .depth = depth, .positions = me.positions + helper_positions, .time = so_far};
+        if (report && m != Move{}) {
+            report(thought);
+        }
+    };
+    finished(best_move(b, 1, me), 1); // this one always finishes, so there's always a move to play
     me.next_check = 0;
 
     // the helpers do the same search, and everything they find goes into the shared table
-    std::atomic<uint64_t> helper_positions = 0;
     std::vector<std::thread> helpers;
     for (int i = 1; i < threads; i++) {
-        helpers.emplace_back([&, first = chosen] {
-            Worker helper{.history = history};
+        helpers.emplace_back([&, first = thought.move] {
+            Worker helper{.history = history, .shared_positions = &helper_positions};
             Move best = first;
             for (int depth = 2; depth <= max_depth && !helper.stopped; depth++) {
                 best = best_move(b, depth, helper, best);
             }
-            helper_positions += helper.positions;
+            helper.share_positions();
         });
     }
 
@@ -478,11 +505,11 @@ inline Thought think(const Board &b, const int max_depth, const std::chrono::mil
         if (Clock::now() - start > time / 2) {
             break; // the next depth takes longer than all of these together, so it probably won't finish
         }
-        const Move m = best_move(b, depth, me, chosen);
+        const Move m = best_move(b, depth, me, thought.move);
         if (me.stopped) {
             break; // half finished, so keep the move from the last whole depth
         }
-        chosen = m;
+        finished(m, depth);
     }
 
     if (time == forever) {
@@ -492,5 +519,6 @@ inline Thought think(const Board &b, const int max_depth, const std::chrono::mil
     for (std::thread &helper : helpers) {
         helper.join(); // wait for it to finish
     }
-    return {.move = chosen, .positions = me.positions + helper_positions};
+    thought.positions = me.positions + helper_positions;
+    return thought;
 }

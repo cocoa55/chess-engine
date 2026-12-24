@@ -131,6 +131,47 @@ inline Board read_position(std::istringstream &in, std::vector<uint64_t> &histor
     return b;
 }
 
+// both threads print, and this keeps their lines whole
+inline void say(const std::string &line) {
+    static std::mutex printing;
+    const std::lock_guard lock(printing);
+    std::cout << line << std::endl;
+}
+
+// "cp 35" = 35 hundredths of a pawn ahead, "mate 3" = checkmate in 3 moves, both for the side to move
+inline std::string score_name(const Board &b, const int score) {
+    const int mine = b.white_to_move ? score : -score;
+    if (std::abs(mine) > mate - 1000) {
+        const int moves = (mate - std::abs(mine) + 1) / 2;
+        return "mate " + std::to_string(mine > 0 ? moves : -moves);
+    }
+    return "cp " + std::to_string(mine);
+}
+
+// the moves we expect from here, as far as the table still has them
+inline std::string expected_moves(Board b, Move m, const int depth, std::vector<uint64_t> history) {
+    std::string names;
+    for (int i = 0; i < depth; i++) {
+        names += ' ' + move_name(m);
+        history.push_back(b.hash);
+        make_move(b, m);
+        const std::optional<Entry> known = table.find(b.hash);
+        if (is_draw(b, history) || !known || known->bound != Bound::exact || !is_legal(b, known->move)) {
+            break;
+        }
+        m = known->move;
+    }
+    return names;
+}
+
+// "info depth 8 score cp 35 nodes 120000 nps 6000000 time 20 pv e2e4 e7e5", for the app to show
+inline void say_thought(const Board &b, const std::vector<uint64_t> &history, const Thought &t) {
+    const int64_t ms = t.time.count();
+    say("info depth " + std::to_string(t.depth) + " score " + score_name(b, t.score) + " nodes " +
+        std::to_string(t.positions) + " nps " + std::to_string(t.positions * 1000 / std::max<int64_t>(ms, 1)) +
+        " time " + std::to_string(ms) + " pv" + expected_moves(b, t.move, t.depth, history));
+}
+
 // "go wtime 60000 btime 60000 winc 1000 binc 1000", "go movetime 500" or "go depth 6"
 inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_t> &history, const int threads) {
     std::optional<int> time_left; // can be 0 or less when the app is slow to pass our move on
@@ -138,6 +179,7 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
     int moves_to_go = 30;
     int move_time = 0;
     int depth = 0;
+    const auto report = [&](const Thought &t) { say_thought(b, history, t); };
     std::string word;
     while (in >> word) {
         if (word == (b.white_to_move ? "wtime" : "btime")) {
@@ -151,7 +193,7 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
         } else if (word == "depth") {
             in >> depth;
         } else if (word == "infinite") {
-            return think(b, max_depth, forever, history, threads).move;
+            return think(b, max_depth, forever, history, threads, report).move;
         }
     }
 
@@ -161,17 +203,10 @@ inline Move go(std::istringstream &in, const Board &b, const std::vector<uint64_
     } else if (time_left) {
         time = std::min(*time_left / std::max(moves_to_go, 1) + bonus * 3 / 4, *time_left / 2 - spare_time);
     } else if (depth > 0) {
-        return think(b, std::min(depth, max_depth), std::chrono::hours(24), history, threads).move;
+        return think(b, std::min(depth, max_depth), std::chrono::hours(24), history, threads, report).move;
     }
     return think(b, depth > 0 ? std::min(depth, max_depth) : max_depth,
-                 std::chrono::milliseconds(std::max(time, 1)), history, threads).move;
-}
-
-// both threads print, and this keeps their lines whole
-inline void say(const std::string &line) {
-    static std::mutex printing;
-    const std::lock_guard lock(printing);
-    std::cout << line << std::endl;
+                 std::chrono::milliseconds(std::max(time, 1)), history, threads, report).move;
 }
 
 inline void uci_loop() {
