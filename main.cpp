@@ -23,10 +23,10 @@ void run_tests() {
 
     std::cout << generate_moves(b).size() << '\n'; // White's opening moves
 
-    make_move(b, {.from = 12, .to = 28, .promotion = 0}); // 1: e2 to e4
-    std::cout << generate_moves(b).size() << '\n';        // Black's replies
-    make_move(b, {.from = 51, .to = 35, .promotion = 0}); // 2: d7 to d5
-    make_move(b, {.from = 28, .to = 35, .promotion = 0}); // 3: e4 takes d5
+    make_move(b, {12, 28});                        // 1: e2 to e4
+    std::cout << generate_moves(b).size() << '\n'; // Black's replies
+    make_move(b, {51, 35});                        // 2: d7 to d5
+    make_move(b, {28, 35});                        // 3: e4 takes d5
 
     print_board(b.white_pawns);
     std::cout << '\n';
@@ -46,7 +46,7 @@ void run_tests() {
     std::vector<uint64_t> history;
     std::cout << search(start, 4, history) << '\n';
     const Move best = best_move(start, 4);
-    std::cout << best.from << " to " << best.to << '\n';
+    std::cout << best.from() << " to " << best.to() << '\n';
 }
 
 int main(const int argc, char **argv) {

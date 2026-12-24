@@ -175,11 +175,24 @@ constexpr int compute_pieces_left(const Board &b) {
     return small + 2 * rooks + 4 * queens;
 }
 
+enum Promotion { no_promotion, to_queen, to_rook, to_bishop, to_knight };
+
+// 2 bytes: from is the lowest 6 bits, to the next 6, then the promotion
 struct Move {
-    int from;
-    int to;
-    char promotion;
+    uint16_t bits;
+
+    Move() = default;
+    constexpr Move(const int from, const int to, const Promotion promotion = no_promotion)
+        : bits(from | (to << 6) | (promotion << 12)) {}
+
+    constexpr int from() const { return bits & 63; }
+    constexpr int to() const { return (bits >> 6) & 63; }
+    constexpr int promotion() const { return bits >> 12; }
+
+    bool operator==(const Move &) const = default;
 };
+
+static_assert(sizeof(Move) == 2);
 
 using MoveList = InplaceVector<Move, 256>;
 

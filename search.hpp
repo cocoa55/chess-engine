@@ -42,8 +42,8 @@ constexpr bool is_capture(const Board &b, const Move m) {
         b.white_pawns | b.white_rooks | b.white_knights | b.white_bishops | b.white_queen | b.white_king;
     const uint64_t black_pieces =
         b.black_pawns | b.black_rooks | b.black_knights | b.black_bishops | b.black_queen | b.black_king;
-    const bool is_pawn = is_set(b.white_pawns | b.black_pawns, m.from);
-    return is_set(white_pieces | black_pieces, m.to) || (is_pawn && is_set(b.en_passant, m.to));
+    const bool is_pawn = is_set(b.white_pawns | b.black_pawns, m.from());
+    return is_set(white_pieces | black_pieces, m.to()) || (is_pawn && is_set(b.en_passant, m.to()));
 }
 
 // only for sorting captures: pawn 1, knight 2, bishop 3, rook 4, queen 5, king 6
@@ -62,7 +62,7 @@ inline MoveList sorted_captures(const Board &b) {
     int scores[256];
     int count = 0;
     for (const Move m : generate_captures(b)) {
-        const int score = 10 * piece_rank(b, m.to) - piece_rank(b, m.from);
+        const int score = 10 * piece_rank(b, m.to()) - piece_rank(b, m.from());
         int i = count;
         while (i > 0 && scores[i - 1] < score) { // slide worse captures back one place
             sorted[i] = sorted[i - 1];
@@ -93,15 +93,15 @@ inline MoveList sorted_moves(const Board &b) {
 }
 
 // the same moves, but with this one first if it's in the list
-inline MoveList put_first(const MoveList &moves, const int packed) {
+inline MoveList put_first(const MoveList &moves, const Move first) {
     MoveList sorted;
     for (const Move m : moves) {
-        if (pack_move(m) == packed) {
+        if (m == first) {
             sorted.push_back(m);
         }
     }
     for (const Move m : moves) {
-        if (pack_move(m) != packed) {
+        if (m != first) {
             sorted.push_back(m);
         }
     }
@@ -189,7 +189,7 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
             return score;
         }
     }
-    const int try_first = known != nullptr ? known->move : 0; // 0 is a1 to a1, never a real move
+    const Move try_first = known != nullptr ? known->move : Move{}; // Move{} is a1 to a1, never a real move
 
     const int alpha_before = alpha;
     const int beta_before = beta;
@@ -235,7 +235,7 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
     Entry entry;
     entry.fingerprint = b.hash;
     entry.score = score_to_table(best, ply);
-    entry.move = pack_move(best_reply);
+    entry.move = best_reply;
     entry.depth = depth;
     if (best >= beta_before) {
         entry.bound = Bound::at_least; // we stopped early, so it could be even higher
@@ -254,7 +254,7 @@ inline Move best_move(const Board &b, int depth, std::vector<uint64_t> history =
     Move chosen{};
     bool has_move = false;
     history.push_back(b.hash);
-    for (const Move m : put_first(sorted_moves(b), pack_move(try_first))) {
+    for (const Move m : put_first(sorted_moves(b), try_first)) {
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {

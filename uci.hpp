@@ -26,9 +26,9 @@ inline std::string square_name(const int square) {
 
 // "e2e4", or "a7a8q" for a promotion
 inline std::string move_name(const Move m) {
-    std::string name = square_name(m.from) + square_name(m.to);
-    if (m.promotion != 0) {
-        name += m.promotion;
+    std::string name = square_name(m.from()) + square_name(m.to());
+    if (m.promotion() != 0) {
+        name += " qrbn"[m.promotion()];
     }
     return name;
 }
@@ -173,7 +173,7 @@ inline void uci_loop() {
             b = read_position(in, history);
         } else if (command == "go") {
             const Move m = go(in, b, history);
-            const bool no_moves = m.from == m.to; // checkmate or stalemate
+            const bool no_moves = m.from() == m.to(); // checkmate or stalemate
             std::cout << "bestmove " << (no_moves ? "0000" : move_name(m)) << std::endl;
         } else if (command == "quit") {
             return;

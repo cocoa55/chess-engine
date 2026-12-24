@@ -89,8 +89,8 @@ inline uint64_t queen_moves(const int square, const uint64_t all_pieces) {
 
 inline void make_move(Board &b, const Move m) {
     const bool white = b.white_to_move;
-    const bool is_pawn = is_set(b.white_pawns | b.black_pawns, m.from);
-    const bool is_king = is_set(b.white_king | b.black_king, m.from);
+    const bool is_pawn = is_set(b.white_pawns | b.black_pawns, m.from());
+    const bool is_king = is_set(b.white_king | b.black_king, m.from());
 
     uint64_t hash = b.hash ^ en_passant_hash(b); // take the old en passant square out
     Score score = b.score;
@@ -108,73 +108,73 @@ inline void make_move(Board &b, const Move m) {
     for (uint64_t *pieces :
          {&b.white_pawns, &b.white_rooks, &b.white_knights, &b.white_bishops, &b.white_queen, &b.white_king,
           &b.black_pawns, &b.black_rooks, &b.black_knights, &b.black_bishops, &b.black_queen, &b.black_king}) {
-        if (is_set(*pieces, m.to)) {
-            *pieces = clear_bit(*pieces, m.to); // captured
-            remove(piece, m.to);
+        if (is_set(*pieces, m.to())) {
+            *pieces = clear_bit(*pieces, m.to()); // captured
+            remove(piece, m.to());
             b.pieces_left -= piece_weight[piece];
             captured = true;
         }
-        if (is_set(*pieces, m.from)) {
-            *pieces = move_piece(*pieces, m.from, m.to); // moved
-            remove(piece, m.from);
-            add(piece, m.to);
+        if (is_set(*pieces, m.from())) {
+            *pieces = move_piece(*pieces, m.from(), m.to()); // moved
+            remove(piece, m.from());
+            add(piece, m.to());
         }
         piece++;
     }
 
     // en passant: the captured pawn is one row behind the landing square
-    if (is_pawn && is_set(b.en_passant, m.to)) {
+    if (is_pawn && is_set(b.en_passant, m.to())) {
         if (white) {
-            b.black_pawns = clear_bit(b.black_pawns, m.to - 8);
-            remove(black_pawn, m.to - 8);
+            b.black_pawns = clear_bit(b.black_pawns, m.to() - 8);
+            remove(black_pawn, m.to() - 8);
         } else {
-            b.white_pawns = clear_bit(b.white_pawns, m.to + 8);
-            remove(white_pawn, m.to + 8);
+            b.white_pawns = clear_bit(b.white_pawns, m.to() + 8);
+            remove(white_pawn, m.to() + 8);
         }
     }
-    const bool jumped_two = is_pawn && std::abs(m.to - m.from) == 16;
-    b.en_passant = jumped_two ? set_bit(0, std::midpoint(m.from, m.to)) : 0;
+    const bool jumped_two = is_pawn && std::abs(m.to() - m.from()) == 16;
+    b.en_passant = jumped_two ? set_bit(0, std::midpoint(m.from(), m.to())) : 0;
 
     // promotion: swap the pawn for the new piece
-    if (m.promotion != 0) {
-        const uint64_t square = set_bit(0, m.to);
+    if (m.promotion() != 0) {
+        const uint64_t square = set_bit(0, m.to());
         (white ? b.white_pawns : b.black_pawns) &= ~square;
         int promoted = 0;
-        switch (m.promotion) {
-        case 'q':
+        switch (m.promotion()) {
+        case to_queen:
             (white ? b.white_queen : b.black_queen) |= square;
             promoted = white ? white_queen : black_queen;
             break;
-        case 'r':
+        case to_rook:
             (white ? b.white_rooks : b.black_rooks) |= square;
             promoted = white ? white_rook : black_rook;
             break;
-        case 'b':
+        case to_bishop:
             (white ? b.white_bishops : b.black_bishops) |= square;
             promoted = white ? white_bishop : black_bishop;
             break;
-        case 'n':
+        case to_knight:
             (white ? b.white_knights : b.black_knights) |= square;
             promoted = white ? white_knight : black_knight;
             break;
         }
-        remove(white ? white_pawn : black_pawn, m.to);
-        add(promoted, m.to);
+        remove(white ? white_pawn : black_pawn, m.to());
+        add(promoted, m.to());
         b.pieces_left += piece_weight[promoted];
     }
 
     // castling: the king moved two squares, so the rook jumps to his other side
-    if (is_king && std::abs(m.to - m.from) == 2) {
+    if (is_king && std::abs(m.to() - m.from()) == 2) {
         uint64_t &rooks = white ? b.white_rooks : b.black_rooks;
-        const int rook_from = m.to > m.from ? m.to + 1 : m.to - 2; // h or a
-        const int rook_to = m.to > m.from ? m.to - 1 : m.to + 1;   // f or d
+        const int rook_from = m.to() > m.from() ? m.to() + 1 : m.to() - 2; // h or a
+        const int rook_to = m.to() > m.from() ? m.to() - 1 : m.to() + 1;   // f or d
         const int rook = white ? white_rook : black_rook;
         rooks = move_piece(rooks, rook_from, rook_to);
         remove(rook, rook_from);
         add(rook, rook_to);
     }
     // a piece that left its square has moved, and a piece that got captured is gone
-    const uint64_t unmoved = clear_bit(clear_bit(b.unmoved, m.from), m.to);
+    const uint64_t unmoved = clear_bit(clear_bit(b.unmoved, m.from()), m.to());
     if (unmoved != b.unmoved) {
         hash ^= castling_hash(b.unmoved) ^ castling_hash(unmoved);
         b.unmoved = unmoved;
@@ -246,7 +246,7 @@ template <bool OnlyCaptures = false> MoveList generate_moves(const Board &b) {
     const auto add_moves = [&](const int from, uint64_t squares) {
         while (squares != 0) {
             const int to = std::countr_zero(squares);
-            moves.push_back({.from = from, .to = to, .promotion = 0});
+            moves.push_back({from, to});
             squares = clear_bit(squares, to);
         }
     };
@@ -268,8 +268,8 @@ template <bool OnlyCaptures = false> MoveList generate_moves(const Board &b) {
         uint64_t promotions = squares & last_rows;
         while (promotions != 0) {
             const int to = std::countr_zero(promotions);
-            for (const char piece : {'q', 'r', 'b', 'n'}) {
-                moves.push_back({.from = from, .to = to, .promotion = piece});
+            for (const Promotion piece : {to_queen, to_rook, to_bishop, to_knight}) {
+                moves.push_back({from, to, piece});
             }
             promotions = clear_bit(promotions, to);
         }
@@ -322,10 +322,10 @@ template <bool OnlyCaptures = false> MoveList generate_moves(const Board &b) {
         const uint64_t right = set_bit(0, home + 1) | set_bit(0, home + 2);
         const uint64_t left = set_bit(0, home - 1) | set_bit(0, home - 2) | set_bit(0, home - 3);
         if (is_set(b.unmoved, home + 3) && (all_pieces & right) == 0 && safe(home) && safe(home + 1)) {
-            moves.push_back({.from = home, .to = home + 2, .promotion = 0});
+            moves.push_back({home, home + 2});
         }
         if (is_set(b.unmoved, home - 4) && (all_pieces & left) == 0 && safe(home) && safe(home - 1)) {
-            moves.push_back({.from = home, .to = home - 2, .promotion = 0});
+            moves.push_back({home, home - 2});
         }
     }
     return moves;
