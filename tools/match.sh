@@ -6,13 +6,13 @@
 #   ./tools/match.sh abc123 def456   two commits
 #
 # GAMES=2000 plays more games (1000 if you don't say), for a surer answer.
-# TC=5+0.05 gives each side 5 seconds a game plus 0.05 a move, once the engine follows a clock.
+# TC=10+0.1 gives each side 10 seconds a game plus 0.1 a move (2+0.02 if you don't say).
 set -euo pipefail
 
 old=${1:-HEAD}
 new=${2:-.}
 games=${GAMES:-1000}
-tc=${TC:-600+10} # so long that nobody runs out
+tc=${TC:-2+0.02}
 fastchess=${FASTCHESS:-$HOME/fastchess/fastchess}
 
 cd "$(dirname "$0")/.."

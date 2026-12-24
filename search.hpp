@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <vector>
 
@@ -16,6 +17,25 @@ constexpr int mate = 900'000;       // mate - ply when White mates, -mate + ply 
 
 constexpr size_t table_entries = 1 << 20; // 16 MB, has to be a power of two
 inline HashTable table(table_entries);
+
+using Clock = std::chrono::steady_clock;
+
+struct Timer {
+    Clock::time_point deadline = Clock::time_point::max(); // no limit unless think() sets one
+    bool time_is_up = false;
+    uint64_t next_check = 0;
+
+    // asking the clock takes a moment, so only do it every 1000 positions
+    bool check() {
+        if (positions_searched >= next_check) {
+            next_check = positions_searched + 1000;
+            time_is_up = Clock::now() >= deadline;
+        }
+        return time_is_up;
+    }
+};
+
+inline Timer timer;
 
 constexpr bool is_capture(const Board &b, const Move m) {
     const uint64_t white_pieces =
@@ -151,6 +171,9 @@ inline bool is_draw(const Board &b, const std::vector<uint64_t> &history) {
 // ply = how many moves this is past the position on the real board
 inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int alpha = -infinity,
                   int beta = infinity, int ply = 0) {
+    if (timer.check()) {
+        return 0; // think() throws this whole depth away
+    }
     if (is_draw(b, history)) {
         return 0;
     }
@@ -183,6 +206,10 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
         }
         has_move = true; // this move is legal
         const int score = search(next, depth - 1, history, alpha, beta, ply + 1);
+        if (timer.time_is_up) {
+            history.pop_back();
+            return 0;
+        }
         if (b.white_to_move ? score > best : score < best) {
             best_reply = m;
         }
@@ -220,14 +247,14 @@ inline int search(const Board &b, int depth, std::vector<uint64_t> &history, int
 }
 
 // the move that leads to the best score, looking `depth` moves ahead
-inline Move best_move(const Board &b, int depth, std::vector<uint64_t> history = {}) {
+inline Move best_move(const Board &b, int depth, std::vector<uint64_t> history = {}, const Move try_first = {}) {
     int best = 0;
     int alpha = -infinity;
     int beta = infinity;
     Move chosen{};
     bool has_move = false;
     history.push_back(b.hash);
-    for (const Move m : sorted_moves(b)) {
+    for (const Move m : put_first(sorted_moves(b), pack_move(try_first))) {
         Board next = b;
         make_move(next, m);
         if (king_attacked(next, b.white_to_move)) {
@@ -246,5 +273,27 @@ inline Move best_move(const Board &b, int depth, std::vector<uint64_t> history =
             beta = std::min(beta, best);
         }
     }
+    return chosen;
+}
+
+// look 1 move ahead, then 2, then 3... until the time or the depth runs out
+inline Move think(const Board &b, const int max_depth, const std::chrono::milliseconds time,
+                  const std::vector<uint64_t> &history) {
+    const Clock::time_point start = Clock::now();
+    timer = {}; // no limit yet: depth 1 always finishes, so there's always a move to play
+
+    Move chosen = best_move(b, 1, history);
+    timer.deadline = start + time;
+    for (int depth = 2; depth <= max_depth; depth++) {
+        if (Clock::now() - start > time / 2) {
+            break; // the next depth takes longer than all of these together, so it probably won't finish
+        }
+        const Move m = best_move(b, depth, history, chosen);
+        if (timer.time_is_up) {
+            break; // half finished, so keep the move from the last whole depth
+        }
+        chosen = m;
+    }
+    timer = {};
     return chosen;
 }
